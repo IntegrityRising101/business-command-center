@@ -240,3 +240,22 @@ body{background:radial-gradient(ellipse at top right,#1d3152,#0b1424 58%);color:
 .owner-office-footnote p{font-size:12px;color:#aab6c9;line-height:1.55;margin:7px 0 0}
 .attention-number{color:#f0a36b!important}
 @media(max-width:760px){.owner-office-grid{grid-template-columns:1fr}.owner-office-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.owner-office-hero{padding:18px}.owner-office-attention{grid-template-columns:1fr}.owner-office-report-columns{grid-template-columns:1fr}.owner-office-heading{align-items:flex-start;flex-wrap:wrap}}
+
+
+/* Master Plan attention dashboard */
+.master-plan-attention{margin:18px 0;padding:16px;border:1px solid #52617b;border-radius:12px;background:#17263c}
+.master-plan-attention-head{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.master-plan-attention-head h3{margin:2px 0 0;font-size:17px;color:#e8edf5}
+.master-plan-attention-head>span{font-size:11px;color:#e6d39c}
+.master-plan-attention-counts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px;margin:14px 0}
+.master-plan-attention-counts>div{padding:10px;border:1px solid #34445e;border-radius:8px;background:#121f33}
+.master-plan-attention-counts strong,.master-plan-attention-counts small{display:block}
+.master-plan-attention-counts strong{font-size:21px;color:#e8edf5}
+.master-plan-attention-counts small{font-size:10px;color:#aab6c9;margin-top:3px}
+.master-plan-attention-row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0;border-top:1px solid #34445e}
+.master-plan-attention-row span,.master-plan-attention-row b,.master-plan-attention-row small{display:block;min-width:0}
+.master-plan-attention-row b{font-size:12px;color:#e8edf5;overflow-wrap:anywhere}
+.master-plan-attention-row small{font-size:10px;color:#aab6c9;margin-top:4px}
+.master-plan-attention-row button,.master-plan-attention-link{flex-shrink:0;border:0;background:none;color:#d18a61;font-size:11px;cursor:pointer}
+.master-plan-attention-link{margin-top:10px;padding:0;font-weight:700}
+@media(max-width:520px){.master-plan-attention-counts{grid-template-columns:repeat(2,minmax(0,1fr))}.master-plan-attention-row{align-items:flex-start}}
