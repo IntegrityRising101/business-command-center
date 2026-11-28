@@ -259,3 +259,24 @@ body{background:radial-gradient(ellipse at top right,#1d3152,#0b1424 58%);color:
 .master-plan-attention-row button,.master-plan-attention-link{flex-shrink:0;border:0;background:none;color:#d18a61;font-size:11px;cursor:pointer}
 .master-plan-attention-link{margin-top:10px;padding:0;font-weight:700}
 @media(max-width:520px){.master-plan-attention-counts{grid-template-columns:repeat(2,minmax(0,1fr))}.master-plan-attention-row{align-items:flex-start}}
+
+
+/* Daily Log — structured entries, searchable history, and mobile-friendly controls */
+.daily-log-workspace{display:grid;gap:14px}
+.daily-log-form{display:grid;gap:11px;padding:15px;border:1px solid #40516a;border-radius:12px;background:#142238}
+.daily-log-form label{display:grid;gap:6px;color:#e8edf5;font-size:12px;font-weight:700}
+.daily-log-form select,.daily-log-form textarea,.daily-log-filters input,.daily-log-filters select{box-sizing:border-box;width:100%;min-width:0;border:1px solid #52617b;border-radius:8px;padding:10px;background:#0f1b2c;color:#e8edf5;font:inherit}
+.daily-log-form textarea{resize:vertical;line-height:1.55}
+.daily-log-form button:disabled{opacity:.5;cursor:not-allowed}
+.daily-log-filters{display:grid;grid-template-columns:minmax(0,1fr) minmax(150px,220px);gap:9px}
+.daily-log-list{display:grid;gap:10px}
+.daily-log-card{margin:0}
+.daily-log-card-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.daily-log-type{display:inline-flex;align-items:center;border:1px solid #64748b;border-radius:20px;padding:4px 9px;color:#e8edf5;background:#233650;font-size:10px;font-weight:800}
+.daily-log-type.accomplishment{border-color:#8eaa85;color:#d4ebca;background:#1b352c}
+.daily-log-type.blocker{border-color:#b47b62;color:#ffd0b8;background:#3b2926}
+.daily-log-type.decision{border-color:#c4a45c;color:#f2dfa5;background:#3b3422}
+.daily-log-type.next-step{border-color:#6e9bb3;color:#c8e8f7;background:#203746}
+.daily-log-type.learning{border-color:#9b83b8;color:#e5d3f7;background:#322740}
+.daily-log-card p{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55}
+@media(max-width:560px){.daily-log-filters{grid-template-columns:1fr}.daily-log-card-head{align-items:flex-start}}
