@@ -14,7 +14,7 @@ declare
   v_task public.tasks%rowtype;
   v_job public.bot_jobs%rowtype;
 begin
-  if p_user_id is null or p_task_id is null or p_bot_name not in (
+  if p_user_id is null or p_task_id is null or p_bot_name is null or p_bot_name not in (
     'Boss Bot','Tasky','Deadline Bot','Doc Bot','Scout','Brainy','Maily',
     'Cheer Bot','Program Manager Bot','Build Secretary','Secretary Bot',
     'Security & Policy Monitor'
@@ -105,7 +105,7 @@ begin
   v_task_id := (v_job.input_payload->>'task_id')::uuid;
   v_bot_name := v_job.input_payload->>'bot_name';
 
-  if v_bot_name not in (
+  if v_bot_name is null or v_bot_name not in (
     'Boss Bot','Tasky','Deadline Bot','Doc Bot','Scout','Brainy','Maily',
     'Cheer Bot','Program Manager Bot','Build Secretary','Secretary Bot',
     'Security & Policy Monitor'
