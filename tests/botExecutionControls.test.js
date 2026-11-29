@@ -162,3 +162,32 @@ test('Maily saves editable email drafts as owner-review work products and never 
   assert.match(draft, /Nothing was sent/);
   assert.match(draft, /bot_jobs/);
 });
+
+
+test('Boss Bot creates an owner decision and operations brief without performing gated actions', async () => {
+  const component = await readFile(new URL('../src/components/BotTeam.jsx', import.meta.url), 'utf8');
+  const start = component.indexOf("case 'Boss Bot':");
+  const end = component.indexOf("case 'Tasky':", start);
+  assert.notEqual(start, -1);
+  assert.notEqual(end, -1);
+  const report = component.slice(start, end);
+  assert.match(report, /OWNER DECISION & OPERATIONS BRIEF/);
+  assert.match(report, /PRIORITY ACTION REGISTER/);
+  assert.match(report, /OWNER DECISION QUEUE/);
+  assert.match(report, /OPERATIONS GAPS/);
+  assert.match(report, /does not approve requests, assign tasks/);
+});
+
+test('Cheer Bot creates a progress board from recorded wins and completed tasks only', async () => {
+  const component = await readFile(new URL('../src/components/BotTeam.jsx', import.meta.url), 'utf8');
+  const start = component.indexOf("case 'Cheer Bot':");
+  const end = component.indexOf("case 'Program Manager Bot':", start);
+  assert.notEqual(start, -1);
+  assert.notEqual(end, -1);
+  const report = component.slice(start, end);
+  assert.match(report, /PROGRESS & CELEBRATION BOARD/);
+  assert.match(report, /RECENT WALL OF WINS/);
+  assert.match(report, /AREAS OF PROGRESS/);
+  assert.match(report, /NEXT MOMENTUM MOVES/);
+  assert.match(report, /does not invent achievements/);
+});
