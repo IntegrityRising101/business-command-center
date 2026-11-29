@@ -14,7 +14,7 @@ set role service_role;
 select public.request_bot_task_assignment('11111111-1111-4111-8111-111111111111','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1','Tasky');
 do $$ begin
   if (select assigned_to from public.tasks where id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1') <> 'Tasky' then raise exception 'Eligible task was not assigned'; end if;
-  if not exists(select 1 from public.bot_jobs where idempotency_key='assign-task:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1:Tasky' and status='completed' and approval_status='approved') then raise exception 'Owner-approved assignment record missing'; end if;
+  if not exists(select 1 from public.bot_jobs where idempotency_key='assign-task:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1:Tasky' and task_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1' and status='completed' and approval_status='approved') then raise exception 'Owner-approved assignment record or source-task link missing'; end if;
   begin
     perform public.request_bot_task_assignment('11111111-1111-4111-8111-111111111111','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2','Tasky');
     raise exception 'TEST FAILURE: approval-gated task was assigned';
