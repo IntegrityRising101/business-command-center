@@ -15,7 +15,7 @@ This migration is proposed for an isolated development database only. It has not
 
 ## Deliberate limitations
 
-This stage does not implement the worker or expose an action-creation endpoint. It only establishes database controls for a later reviewed worker. The existing workspace review UI remains a report generator, not an autonomous agent. A later stage must add owner approval/rejection operations, worker completion guarded by claim token, lease recovery, and action-specific handlers.
+The database migration and Edge Functions are still review-only and not deployed. The existing workspace review UI remains a rule-based report generator, not an autonomous agent. The current narrow action endpoint is synchronous; the separate worker foundation is not scheduled or activated. Additional integration tests and atomicity/reconciliation work remain required before the worker can safely be activated.
 
 ## Verified against the current live schema (read-only inspection)
 
@@ -38,6 +38,8 @@ No production migration, merge, or deployment is authorized by this change.
 
 
 ## First guarded action path (code only; not deployed)
+
+**Static review updates (2026-11-29):** Corrected PostgreSQL claim-query clause ordering (`LIMIT` before `FOR UPDATE SKIP LOCKED`) and made worker completion verify that the claim-token/worker-ID guarded update returned a row. These are code-review fixes only; no runtime execution is claimed.
 
 Two Edge Functions now define a narrow, owner-authorized task-assignment path:
 
