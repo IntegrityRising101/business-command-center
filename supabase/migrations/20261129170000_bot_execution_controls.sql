@@ -81,7 +81,7 @@ begin
      and j.next_attempt_at <= pg_catalog.now()
      and j.attempt_count < j.max_attempts
      and (not j.approval_required or j.approval_status = 'approved')
-   order by j.priority, j.created_at
+   order by case j.priority when 'high' then 0 when 'medium' then 1 else 2 end, j.created_at
    for update skip locked
    limit 1;
 
