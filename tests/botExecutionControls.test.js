@@ -229,3 +229,15 @@ test('Security Monitor creates an explicit verification checklist without claimi
   assert.match(report, /has NOT inspected live Supabase policies/);
   assert.match(report, /No permissions, policies, secrets/);
 });
+
+
+test('Bot action endpoint returns the task and job shape consumed by the app', async () => {
+  const endpoint = await readFile(new URL('../supabase/functions/bot-action-request/index.ts', import.meta.url), 'utf8');
+  assert.match(endpoint, /assigned:\s*true/);
+  assert.match(endpoint, /task:\s*\{/);
+  assert.match(endpoint, /id:\s*result\.task_id/);
+  assert.match(endpoint, /title:\s*result\.task_title/);
+  assert.match(endpoint, /assigned_to:\s*result\.assigned_to/);
+  assert.match(endpoint, /job:\s*\{/);
+  assert.match(endpoint, /id:\s*result\.job_id/);
+});
