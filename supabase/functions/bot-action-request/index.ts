@@ -62,5 +62,17 @@ Deno.serve(async (req) => {
     const status = /not found/i.test(message) ? 404 : /already assigned|open tasks|approval|duplicate|unique/i.test(message) ? 409 : 400;
     return json({ error: message }, status);
   }
-  return json({ assigned: true, result });
+  return json({
+    assigned: true,
+    result,
+    task: {
+      id: result.task_id,
+      title: result.task_title,
+      assigned_to: result.assigned_to,
+    },
+    job: {
+      id: result.job_id,
+      status: result.job_status,
+    },
+  });
 });
