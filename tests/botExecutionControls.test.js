@@ -49,4 +49,7 @@ test('Tasky reports whole-board counts consistently with Deadline Bot', async ()
   assert.match(taskyReport, /const boardMissingOwner=open\.filter\(t=>!t\.assigned_to\)/);
   assert.match(taskyReport, /const queue=\[\.\.\.open\]/);
   assert.match(taskyReport, /priorityRank\(a\)-priorityRank\(b\).*due_date/);
+  assert.match(taskyReport, /TASK BREAKDOWN — FIRST THREE PRIORITIES/);
+  assert.match(taskyReport, /Confirm the outcome and what/);
+  assert.match(taskyReport, /has not edited the task board/);
 });
