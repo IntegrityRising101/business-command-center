@@ -47,8 +47,8 @@ end $$;
 insert into public.bot_jobs(user_id,bot_name,title,instructions,status,priority,job_kind,action_type,input_payload,approval_required,approval_status,max_attempts,idempotency_key)
 values ('11111111-1111-4111-8111-111111111111','Brainy','Worker integration test','Approved test assignment','queued','medium','action','assign_task',
  jsonb_build_object('task_id','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa5','bot_name','Brainy'),true,'approved',1,'worker-test:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa5');
-insert into public.tasks(id,user_id,title,status,approval_required)
-values ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa5','11111111-1111-4111-8111-111111111111','Worker assigned task','Planned',false);
+insert into public.tasks(id,user_id,title,status,approval_required,approval_status,owner_approved_at,owner_approved_by)
+values ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa5','11111111-1111-4111-8111-111111111111','Worker assigned task','Planned',true,'approved',now(),'11111111-1111-4111-8111-111111111111');
 do $$ declare v_job public.bot_jobs%rowtype; v_result jsonb; begin
   select * into v_job from public.claim_next_bot_job('integrity-bot-action-worker');
   if v_job.id is null or v_job.status <> 'working' or v_job.claim_token is null then raise exception 'Worker failed to claim approved job'; end if;
