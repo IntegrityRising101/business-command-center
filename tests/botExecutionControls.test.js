@@ -36,3 +36,17 @@ test('job retries and idempotency are bounded', async () => {
   assert.match(sql, /unique index if not exists bot_jobs_owner_idempotency_uidx/i);
   assert.match(sql, /status in \('queued', 'retry_wait'\)/i);
 });
+
+
+test('Tasky reports whole-board counts consistently with Deadline Bot', async () => {
+  const component = await readFile(new URL('../src/components/BotTeam.jsx', import.meta.url), 'utf8');
+  const start = component.indexOf("case 'Tasky':");
+  const end = component.indexOf("case 'Deadline Bot':", start);
+  assert.notEqual(start, -1, 'Tasky report exists');
+  assert.notEqual(end, -1, 'Deadline Bot report follows Tasky');
+  const taskyReport = component.slice(start, end);
+  assert.match(taskyReport, /const boardMissingDue=open\.filter\(t=>!t\.due_date\)/);
+  assert.match(taskyReport, /const boardMissingOwner=open\.filter\(t=>!t\.assigned_to\)/);
+  assert.match(taskyReport, /const queue=\[\.\.\.open\]/);
+  assert.match(taskyReport, /priorityRank\(a\)-priorityRank\(b\).*due_date/);
+});
