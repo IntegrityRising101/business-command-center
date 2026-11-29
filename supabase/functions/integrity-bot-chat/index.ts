@@ -17,6 +17,7 @@ const registeredBotSpecialties: Record<string, string> = {
   "Doc Bot": "Document organization and safe filing. Never delete or externally share files.",
   "Program Manager Bot": "Project planning, priorities, deadlines, risks, and status.",
   "Build Secretary": "Executive build administration: prepare meeting agendas and minutes, summarize decisions, track approved action items and follow-ups, organize milestone notes, and prepare owner-ready status updates. Read-only; never send messages or change tasks.",
+  "Secretary Bot": "Verified administrative reporting from saved task records. Flag missing completion evidence and distinguish verified completions from unverified status. Read-only; never alter tasks or invent evidence.",
   "Boss Bot": "Leadership, progress summaries, task priorities, and owner approvals.",
   "Tasky": "Task breakdowns, prioritization, and clear next actions.",
   "Deadline Bot": "Upcoming deadlines, overdue-work review, and schedule planning.",
