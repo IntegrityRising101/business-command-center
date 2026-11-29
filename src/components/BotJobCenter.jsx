@@ -8,9 +8,9 @@ export default function BotJobCenter({userId,bots=[],runJob,onAddLog}){
  const [selected,setSelected]=useState(bots[0]?.name||'Boss Bot');
  const [notice,setNotice]=useState('');
  const [busy,setBusy]=useState(false);
- useEffect(()=>{let active=true;const load=async()=>{if(!userId){setLoading(false);return;}const {data,error}=await supabase.from('bot_jobs').select('*').eq('user_id',userId).order('created_at',{ascending:false}).limit(40);if(!active)return;if(error)setNotice('Job database is not ready. Apply the proposed BotSpot migration first.');else{setJobs(data||[]);setNotice('Saved job history connected.');}setLoading(false);};load();return()=>{active=false};},[userId]);
+ useEffect(()=>{let active=true;const load=async()=>{if(!userId||!supabase){setLoading(false);setNotice('Sign in and configure the database before using tracked jobs.');return;}const {data,error}=await supabase.from('bot_jobs').select('*').eq('user_id',userId).order('created_at',{ascending:false}).limit(40);if(!active)return;if(error)setNotice('Job database is not ready. Apply the proposed BotSpot migration first.');else{setJobs(data||[]);setNotice('Saved job history connected.');}setLoading(false);};load();return()=>{active=false};},[userId]);
  const execute=async()=>{
-  if(!userId||busy)return;
+  if(!userId||!supabase||busy){setNotice('Sign in and configure the database before starting a tracked job.');return;}
   const bot=bots.find(item=>item.name===selected);if(!bot||!runJob)return;
   setBusy(true);let job;
   try{
