@@ -124,12 +124,77 @@ export default function BotTeam({tasks=[],logs=[],userId,onOpenTasks,onAddLog,on
       ];break;
     }
     case 'Doc Bot': {
-      const docs=tasks.filter(t=>includes(t,/document|media|file|drive|book|publish|workbook|pdf/i));
-      lines=['DOCUMENT ORGANIZATION CHECK',`Related tasks found: ${docs.length} · Open: ${docs.filter(isOpen).length}`,'Suggested folder structure:','1. Business Plans & Policies','2. Books & Publishing','3. Academy Courses & Workbooks','4. Marketing & Brand Assets','5. Finance & Administration','6. Completed & Archived','No files were moved, renamed, shared, or deleted.'];break;
+      const docs=tasks.filter(t=>includes(t,/document|media|file|drive|book|publish|workbook|pdf|course|brand|logo|policy|business plan|invoice|receipt/i));
+      const lanes=[
+        {name:'Business Plans & Policies',test:/business plan|strategy|policy|procedure|terms|privacy|governance/},
+        {name:'Books & Publishing',test:/book|memoir|lulu|publishing|manuscript|chapter|audio/},
+        {name:'Academy Courses & Workbooks',test:/academy|course|lesson|workbook|journal|module|quiz|training/},
+        {name:'Marketing & Brand Assets',test:/marketing|social|brand|logo|merch|media|campaign|post|image|video/},
+        {name:'Finance & Administration',test:/finance|invoice|receipt|budget|tax|contract|admin|email/},
+        {name:'Software & Product Records',test:/app|software|github|supabase|website|technical|release|bug|test/}
+      ];
+      const grouped=lanes.map(lane=>({name:lane.name,items:docs.filter(t=>lane.test.test([t.title,t.category,t.notes].filter(Boolean).join(' ')))}));
+      const unclassified=docs.filter(t=>!lanes.some(lane=>lane.test.test([t.title,t.category,t.notes].filter(Boolean).join(' '))));
+      const openDocs=docs.filter(isOpen);
+      const approvalDocs=openDocs.filter(t=>t.approval_required);
+      const missingOwner=openDocs.filter(t=>!t.assigned_to);
+      const missingDate=openDocs.filter(t=>!t.due_date);
+      const priority=[...openDocs].sort((a,b)=>priorityRank(a)-priorityRank(b)||(a.due_date||'9999').localeCompare(b.due_date||'9999')).slice(0,5);
+      lines=[
+        'DOC BOT — DOCUMENT & RECORDS WORK PLAN',
+        `Related records/tasks: ${docs.length} · Open: ${openDocs.length} · Completed: ${docs.length-openDocs.length}`,
+        `Owner approval flagged: ${approvalDocs.length} · Missing owner: ${missingOwner.length} · Missing due date: ${missingDate.length}`,
+        'PROPOSED FOLDER MAP:',
+        ...grouped.map((group,i)=>`${i+1}. ${group.name} — ${group.items.length} matching task(s)`),
+        `7. Needs Classification — ${unclassified.length} matching task(s)`,
+        'DOCUMENT WORK QUEUE:',
+        ...(priority.length?priority.map((t,i)=>`${i+1}. ${t.title} — ${t.priority||'normal'} · ${t.assigned_to||'No owner'} · ${dueLabel(t)}${t.approval_required?' · OWNER APPROVAL FLAGGED':''}`):['No open document-related tasks found.']),
+        'RECORD-KEEPING CHECKLIST:',
+        '• Keep one approved master copy; label drafts with version and date.',
+        '• Record the document owner, intended audience, status, and next review date.',
+        '• Keep signed/final records separate from working drafts.',
+        '• Check sharing permissions before any external distribution.',
+        'NEXT STEP: review the proposed categories and confirm where each important source document belongs.',
+        'SAFETY: This report uses task titles, categories, and notes only. It has not accessed Google Drive or inspected actual files. It does not move, rename, share, publish, or delete anything; any such action requires your explicit approval.'
+      ];break;
     }
     case 'Scout': {
-      const research=tasks.filter(t=>includes(t,/research|resource|marketing|funding|prospect|partner|opportunity/i));
-      lines=['RESEARCH QUEUE PREPARED',`Related tasks: ${research.length} · Open: ${research.filter(isOpen).length}`,'For each research task, collect:','• Source name and direct link','• Date checked and key finding','• Price or free-plan limits, if relevant','• Why it may help Integrity Rising','• Recommended next step','This test prepares the research plan; it has not fetched or verified external sources.'];break;
+      const research=tasks.filter(t=>includes(t,/research|resource|marketing|funding|prospect|partner|opportunity|grant|sponsor|donation|tool|platform/i));
+      const lanes=[
+        {name:'Funding & grants',test:/fund|grant|sponsor|donat|budget|financial support/},
+        {name:'Partners & community',test:/partner|community|nonprofit|organization|collaborat|volunteer|outreach/},
+        {name:'Marketing & audience',test:/marketing|social|audience|content|campaign|growth|promotion/},
+        {name:'Tools & resources',test:/tool|platform|software|resource|app|service|website/}
+      ];
+      const grouped=lanes.map(lane=>({name:lane.name,items:research.filter(t=>lane.test.test([t.title,t.category,t.notes].filter(Boolean).join(' ')))}));
+      const unclassified=research.filter(t=>!lanes.some(lane=>lane.test.test([t.title,t.category,t.notes].filter(Boolean).join(' '))));
+      const openResearch=research.filter(isOpen);
+      const queue=[...openResearch].sort((a,b)=>priorityRank(a)-priorityRank(b)||(a.due_date||'9999').localeCompare(b.due_date||'9999')).slice(0,6);
+      const brief=t=>{
+        const value=[t.title,t.category,t.notes].filter(Boolean).join(' ').toLowerCase();
+        if(/fund|grant|sponsor|donat/.test(value))return 'Check eligibility, application deadline, award size, required documents, and reporting obligations.';
+        if(/partner|community|collaborat|volunteer/.test(value))return 'Identify mission fit, named contact, mutual benefit, safeguarding expectations, and a no-pressure first step.';
+        if(/marketing|social|audience|content|campaign|growth/.test(value))return 'Compare target audience, organic reach, accessibility, effort, and measurable outcomes.';
+        if(/tool|platform|software|resource|app|service|website/.test(value))return 'Compare free-tier limits, privacy, data export, accessibility, setup effort, and total cost before adoption.';
+        return 'Define the decision question, evidence needed, source quality, and next owner-approved step.';
+      };
+      lines=[
+        'SCOUT — OPPORTUNITY & RESEARCH QUEUE',
+        `Research-related tasks: ${research.length} · Open: ${openResearch.length} · Completed: ${research.length-openResearch.length}`,
+        'RESEARCH LANES:',
+        ...grouped.map(group=>`• ${group.name}: ${group.items.length} task(s)`),
+        `• Needs a research lane: ${unclassified.length} task(s)`,
+        'PRIORITIZED RESEARCH BRIEFS:',
+        ...(queue.length?queue.map((t,i)=>`${i+1}. ${t.title} — ${t.priority||'normal'} priority · ${t.assigned_to||'No owner'} · ${dueLabel(t)}\n   Research brief: ${brief(t)}`):['No open research tasks found.']),
+        'EVIDENCE STANDARD FOR EVERY FINDING:',
+        '• Primary/official source first; include direct URL and date checked.',
+        '• Separate verified facts, estimates, opinions, and unanswered questions.',
+        '• Record eligibility, geographic limits, deadlines, and free-plan/cost details where relevant.',
+        '• Explain the benefit to Integrity Rising and the effort or risk involved.',
+        '• Recommend a next step; do not contact anyone or sign up for anything.',
+        'FREE-FIRST RULE: compare credible no-cost options before recommending paid tools or services.',
+        'LIMITATION: This run prepares research briefs from saved task data. It has not searched the web or verified current opportunities, prices, or deadlines.'
+      ];break;
     }
     case 'Brainy': {
       const categories=[...new Set(tasks.map(t=>t.category||'General'))];
