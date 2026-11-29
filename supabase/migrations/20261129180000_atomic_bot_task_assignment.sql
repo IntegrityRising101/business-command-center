@@ -36,11 +36,11 @@ begin
   end if;
 
   insert into public.bot_jobs (
-    user_id, bot_name, title, instructions, status, priority, job_kind,
+    user_id, task_id, bot_name, title, instructions, status, priority, job_kind,
     action_type, input_payload, approval_required, approval_status,
     max_attempts, idempotency_key
   ) values (
-    p_user_id, p_bot_name,
+    p_user_id, p_task_id, p_bot_name,
     'Owner-approved task assignment: ' || v_task.title,
     'Owner explicitly approved assigning this open task to ' || p_bot_name || '.',
     'working', 'medium', 'action', 'assign_task',
