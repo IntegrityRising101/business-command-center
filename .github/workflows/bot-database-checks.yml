@@ -1,0 +1,46 @@
+name: Bot Database Execution Checks
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [feature/bot-team-architecture]
+
+permissions:
+  contents: read
+
+jobs:
+  postgres-integration:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: bot_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d bot_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Install PostgreSQL client
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+      - name: Create isolated schema fixture
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d bot_test -v ON_ERROR_STOP=1 -f tests/sql/bot_execution_fixture.sql
+      - name: Apply bot execution migrations
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d bot_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261129170000_bot_execution_controls.sql
+          psql -h localhost -U postgres -d bot_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261129180000_atomic_bot_task_assignment.sql
+      - name: Test owner isolation, approval gates, worker claims, and atomic assignment
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d bot_test -v ON_ERROR_STOP=1 -f tests/sql/bot_execution_integration.sql
