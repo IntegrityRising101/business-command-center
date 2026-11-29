@@ -17,6 +17,9 @@ create table public.tasks(
   status text not null default 'Planned' check(status in ('Planned','In Progress','Done')),
   assigned_to text,
   approval_required boolean not null default false,
+  approval_status text not null default 'not_required' check(approval_status in ('not_required','pending','approved','rejected')),
+  owner_approved_at timestamptz,
+  owner_approved_by uuid references auth.users(id),
   updated_at timestamptz not null default now()
 );
 create table public.bot_jobs(
