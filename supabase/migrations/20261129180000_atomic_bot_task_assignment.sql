@@ -31,8 +31,11 @@ begin
   if v_task.status = 'Done' or v_task.assigned_to is not null then
     raise exception 'Only unassigned, open tasks can be assigned';
   end if;
-  if coalesce(v_task.approval_required, false) then
-    raise exception 'Task requires an additional approval workflow';
+  if coalesce(v_task.approval_required, false)
+     and (v_task.approval_status is distinct from 'approved'
+       or v_task.owner_approved_by is distinct from p_user_id
+       or v_task.owner_approved_at is null) then
+    raise exception 'Task requires owner approval before assignment';
   end if;
 
   insert into public.bot_jobs (
@@ -119,9 +122,14 @@ begin
    for update;
 
   if not found then raise exception 'Task not found for job owner'; end if;
-  if v_task.status = 'Done' or v_task.assigned_to is not null
-     or coalesce(v_task.approval_required, false) then
+  if v_task.status = 'Done' or v_task.assigned_to is not null then
     raise exception 'Task is no longer eligible for assignment';
+  end if;
+  if coalesce(v_task.approval_required, false)
+     and (v_task.approval_status is distinct from 'approved'
+       or v_task.owner_approved_by is distinct from v_job.user_id
+       or v_task.owner_approved_at is null) then
+    raise exception 'Task requires owner approval before assignment';
   end if;
 
   update public.tasks
