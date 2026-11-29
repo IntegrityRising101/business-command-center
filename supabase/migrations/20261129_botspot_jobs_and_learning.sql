@@ -6,6 +6,7 @@ create table if not exists public.bot_jobs (
  bot_name text not null,
  title text not null check (char_length(title) between 1 and 240),
  instructions text not null check (char_length(instructions) between 1 and 12000),
+ expected_result text,
  linked_task_id uuid,
  linked_task_title text,
  status text not null default 'queued' check (status in ('queued','running','completed','failed','blocked')),
