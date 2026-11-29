@@ -1,7 +1,6 @@
 // Integrity Rising — Bot Action Worker
 // Server-side only. Deploy/enable only after migration review and owner approval.
-// This worker intentionally supports one narrow action: assign an unassigned open task.
-// It never sends messages, publishes, spends money, changes permissions, or edits task content.
+// Task assignment and job completion are committed together by a database RPC.
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
@@ -9,18 +8,13 @@ const corsHeaders = {
   "Access-Control-Allow-Origin": "null",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-bot-worker-secret",
 };
-
 const BOT_NAMES = new Set([
   "Boss Bot", "Tasky", "Deadline Bot", "Doc Bot", "Scout", "Brainy",
   "Maily", "Cheer Bot", "Program Manager Bot", "Build Secretary",
   "Secretary Bot", "Security & Policy Monitor",
 ]);
-
 const json = (body: unknown, status = 200) =>
-  new Response(JSON.stringify(body), {
-    status,
-    headers: { ...corsHeaders, "Content-Type": "application/json" },
-  });
+  new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
@@ -49,69 +43,26 @@ Deno.serve(async (req) => {
     job = Array.isArray(data) ? data[0] : data;
     if (!job) return json({ claimed: false, message: "No approved action jobs are ready." });
 
-    // Every action must have an explicit owner approval. No implicit execution.
-    if (job.job_kind !== "action" || job.approval_status !== "approved") {
-      throw new Error("Job is not an explicitly approved action.");
+    if (job.job_kind !== "action" || job.approval_status !== "approved" || job.action_type !== "assign_task") {
+      throw new Error("Job is not an explicitly approved supported action.");
+    }
+    const payload = job.input_payload ?? {};
+    if (typeof payload.task_id !== "string" || !/^[0-9a-f-]{36}$/i.test(payload.task_id)) {
+      throw new Error("Invalid task_id payload.");
+    }
+    if (typeof payload.bot_name !== "string" || !BOT_NAMES.has(payload.bot_name)) {
+      throw new Error("bot_name is not in the registered bot roster.");
     }
 
-    if (job.action_type === "assign_task") {
-      const payload = job.input_payload ?? {};
-      const taskId = payload.task_id;
-      const botName = payload.bot_name;
-      if (typeof taskId !== "string" || !/^[0-9a-f-]{36}$/i.test(taskId)) {
-        throw new Error("Invalid task_id payload.");
-      }
-      if (typeof botName !== "string" || !BOT_NAMES.has(botName)) {
-        throw new Error("bot_name is not in the registered bot roster.");
-      }
-
-      const { data: task, error: readError } = await supabase
-        .from("tasks")
-        .select("id,user_id,title,status,assigned_to,approval_required")
-        .eq("id", taskId)
-        .eq("user_id", job.user_id)
-        .maybeSingle();
-      if (readError) throw readError;
-      if (!task) throw new Error("Task not found for this job owner.");
-      if (task.status === "Done" || task.assigned_to) {
-        throw new Error("Task is already completed or assigned; no change made.");
-      }
-      if (task.approval_required) {
-        throw new Error("Task has an additional approval requirement not supported by this worker; no change made.");
-      }
-
-      const { data: updated, error: updateError } = await supabase
-        .from("tasks")
-        .update({ assigned_to: botName })
-        .eq("id", task.id)
-        .eq("user_id", job.user_id)
-        .is("assigned_to", null)
-        .neq("status", "Done")
-        .select("id,title,status,assigned_to")
-        .maybeSingle();
-      if (updateError) throw updateError;
-      if (!updated) throw new Error("Task changed during execution; no assignment was saved.");
-
-      const { data: finishedJob, error: finishError } = await supabase
-        .from("bot_jobs")
-        .update({
-          status: "completed",
-          output_payload: { action: "assign_task", task: updated },
-          result: "Task assigned to " + botName + ".",
-          completed_at: new Date().toISOString(),
-          updated_at: new Date().toISOString(),
-        })
-        .eq("id", job.id)
-        .eq("claim_token", job.claim_token)
-        .eq("worker_id", "integrity-bot-action-worker")
-        .select("id")
-        .maybeSingle();
-      if (finishError) throw finishError;
-      if (!finishedJob) throw new Error("Task assignment was saved, but the job completion update was not confirmed.");
-      return json({ claimed: true, completed: true, job_id: job.id, action: "assign_task", task: updated });
-    }
-
-    throw new Error("Unsupported action type. No action was performed.");
+    // One transaction updates both the task and job. If either update fails,
+    // PostgreSQL rolls both back; the catch below records a failed job separately.
+    const { data: result, error: completionError } = await supabase.rpc("complete_bot_task_assignment", {
+      p_job_id: job.id,
+      p_claim_token: job.claim_token,
+      p_worker_id: "integrity-bot-action-worker",
+    });
+    if (completionError) throw completionError;
+    return json({ claimed: true, completed: true, job_id: job.id, result });
   } catch (error) {
     const message = String((error as Error)?.message ?? error).slice(0, 1000);
     if (job?.id && job?.claim_token) {
