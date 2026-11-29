@@ -114,3 +114,36 @@ test('Scout prepares categorized, free-first research briefs without claiming li
   assert.match(report, /FREE-FIRST RULE/);
   assert.match(report, /has not searched the web or verified current opportunities/);
 });
+
+
+test('Build Secretary creates a build status pack with action, milestone, minutes, and decision registers', async () => {
+  const component = await readFile(new URL('../src/components/BotTeam.jsx', import.meta.url), 'utf8');
+  const start = component.indexOf("case 'Build Secretary':");
+  const end = component.indexOf("case 'Secretary Bot':", start);
+  assert.notEqual(start, -1, 'Build Secretary product exists');
+  assert.notEqual(end, -1, 'Secretary Bot follows Build Secretary');
+  const report = component.slice(start, end);
+  assert.match(report, /BUILD STATUS & DECISION PACK/);
+  assert.match(report, /PRIORITIZED ACTION REGISTER/);
+  assert.match(report, /MILESTONE & RELEASE CHECKLIST/);
+  assert.match(report, /MEETING MINUTES TEMPLATE/);
+  assert.match(report, /DECISION REGISTER/);
+  assert.match(report, /FOLLOW-UP REGISTER/);
+  assert.match(report, /does not claim a meeting occurred, invent decisions/);
+});
+
+test('Secretary Bot creates a daily office packet with verified completion and follow-up registers', async () => {
+  const component = await readFile(new URL('../src/components/BotTeam.jsx', import.meta.url), 'utf8');
+  const start = component.indexOf("case 'Secretary Bot':");
+  const end = component.indexOf("case 'Boss Bot':", start);
+  assert.notEqual(start, -1, 'Secretary Bot product exists');
+  assert.notEqual(end, -1, 'Boss Bot follows Secretary Bot');
+  const report = component.slice(start, end);
+  assert.match(report, /DAILY OFFICE PACKET/);
+  assert.match(report, /VERIFIED COMPLETION REGISTER/);
+  assert.match(report, /COMPLETION VERIFICATION QUEUE/);
+  assert.match(report, /OPEN WORK REGISTER/);
+  assert.match(report, /OWNER FOLLOW-UP LIST/);
+  assert.match(report, /without a saved completion timestamp/);
+  assert.match(report, /does not change task records or send messages/);
+});
