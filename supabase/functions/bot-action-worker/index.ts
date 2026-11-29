@@ -63,8 +63,9 @@ Deno.serve(async (req) => {
     });
     if (completionError) throw completionError;
     return json({ claimed: true, completed: true, job_id: job.id, result });
-  } catch (error) {
-    const message = String((error as Error)?.message ?? error).slice(0, 1000);
+  } catch (_error) {
+    // Do not return database or runtime exception details to the caller.
+    const message = "The approved task assignment could not be completed. Review the private job record.";
     if (job?.id && job?.claim_token) {
       await supabase.from("bot_jobs").update({
         status: "failed",
