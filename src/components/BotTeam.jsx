@@ -433,10 +433,26 @@ export default function BotTeam({tasks=[],logs=[],userId,onOpenTasks,onAddLog,on
    setVoiceMessage('Speaking…');
  };
  const stopBotVoice=()=>{if('speechSynthesis' in window)window.speechSynthesis.cancel();setVoiceMessage('Voice stopped.');};
- const makeDraft=()=>{
+ const makeDraft=async()=>{
    const recipient=draftRecipient.trim()||'there';
    const body=`Subject: A quick introduction to Integrity Rising\n\nHello ${recipient},\n\nI’m reaching out to introduce Integrity Rising, a community and learning platform focused on personal growth, accountability, leadership, and helping people move forward with purpose.\n\n${draftPurpose.trim()||'I would love to connect and explore whether there may be a helpful opportunity to work together.'}\n\nIf this sounds relevant, I’d be glad to share more information or learn about your work.\n\nThank you,\nChristina\nIntegrity Rising\nUnited by Truth, Driven by Purpose`;
-   setDraft(body);setMessage('Maily prepared an editable draft. Nothing was sent.');
+   setDraft(body);
+   if(!userId){setMessage('Draft prepared, but sign in to save it to Bot Job Center. Nothing was sent.');return;}
+   setMessage('Maily is saving your editable email draft…');
+   try{
+     const now=new Date().toISOString();
+     const {error}=await supabase.from('bot_jobs').insert({
+       user_id:userId,bot_name:'Maily',title:'Maily — Integrity Rising introduction email draft',
+       instructions:'Editable email draft prepared for owner review. Draft only; never send.',
+       status:'completed',priority:'low',result:body,completed_at:now,updated_at:now
+     });
+     if(error)throw error;
+     const {data}=await supabase.from('bot_jobs').select('id,bot_name,title,status,result,error,created_at,completed_at').eq('user_id',userId).order('created_at',{ascending:false}).limit(12);
+     if(data)setRecentJobs(data);
+     setMessage('Maily saved the editable email draft to Bot Job Center. Nothing was sent.');
+   }catch(error){
+     setMessage('Maily prepared the draft, but could not save it: '+String(error?.message||'Unknown save error').slice(0,400));
+   }
  };
  const copyDraft=async()=>{
    try{await navigator.clipboard.writeText(draft);setMessage('Draft copied. It has not been sent.')}
