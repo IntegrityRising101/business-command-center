@@ -99,5 +99,51 @@ Deno.serve(async (req) => {
     if (insertError.code === "23505") return json({ error: "An assignment request for this task and bot already exists." }, 409);
     return json({ error: "The approved action could not be queued." }, 400);
   }
-  return json({ queued: true, job });
+
+  // This endpoint is the first synchronous executor: the authenticated owner
+  // explicitly approved the assignment, and the server performs only this
+  // narrowly allowlisted field update. The browser never writes action jobs.
+  let assignmentQuery = admin
+    .from("tasks")
+    .update({ assigned_to: botName })
+    .eq("id", task.id)
+    .eq("user_id", userId)
+    .is("assigned_to", null)
+    .neq("status", "Done");
+  if (task.approval_required) assignmentQuery = assignmentQuery.eq("approval_status", "approved");
+  const { data: updatedTask, error: assignmentError } = await assignmentQuery
+    .select("id,title,status,assigned_to")
+    .maybeSingle();
+
+  if (assignmentError || !updatedTask) {
+    const failure = assignmentError?.message || "Task changed before the assignment could be saved.";
+    await admin.from("bot_jobs").update({
+      status: "failed",
+      failure_code: "TASK_ASSIGNMENT_NOT_APPLIED",
+      error: failure,
+      updated_at: new Date().toISOString(),
+    }).eq("id", job.id).eq("user_id", userId);
+    return json({ error: failure, job_id: job.id }, 409);
+  }
+
+  const { error: finishError } = await admin.from("bot_jobs").update({
+    status: "completed",
+    result: "Owner-approved task assignment completed: " + task.title + " → " + botName + ".",
+    output_payload: { action: "assign_task", task: updatedTask },
+    completed_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
+  }).eq("id", job.id).eq("user_id", userId);
+
+  if (finishError) {
+    // The task assignment itself is already saved. Surface the reconciliation
+    // condition rather than claiming the job record was completed.
+    return json({
+      assigned: true,
+      job_record_updated: false,
+      task: updatedTask,
+      warning: "The task was assigned, but its bot job record needs reconciliation.",
+    }, 500);
+  }
+
+  return json({ assigned: true, job, task: updatedTask });
 });
