@@ -47,10 +47,10 @@ Bots may propose actions, but only actions on the explicit allowlist can execute
 ## Planned rollout
 
 1. Connect UI actions to the authenticated server action endpoint. (In progress: PR #79)
-2. Add a strict per-bot action registry and reject out-of-scope requests.
-3. Build a pending/approved/rejected action queue with payload-bound approvals.
-4. Add narrowly scoped database actions for tasks and private document operations; no external connectors until separately authorized.
-5. Test every bot and every permission boundary, including negative tests.
+2. Keep the action registry strict; the current request endpoint accepts only task-assignment requests.
+3. Approval queue UI, authenticated approval endpoint, and payload-bound database RPCs are staged in this pull request. The migration and Edge Functions are not deployed until review and approval.
+4. Add narrowly scoped database actions for other task operations and private document operations; no external connectors until separately authorized.
+5. Test every bot and every permission boundary, including negative tests, using a dedicated test task.
 6. Add scheduled/recurring job execution only after the worker, retry, idempotency, and audit paths are verified.
 
 ## Required verification
