@@ -35,3 +35,17 @@ This schema and policy inspection was read-only. No live database rows, policies
 5. Review and approve the worker implementation separately.
 
 No production migration, merge, or deployment is authorized by this change.
+
+
+## First guarded action path (code only; not deployed)
+
+Two Edge Functions now define a narrow, owner-authorized task-assignment path:
+
+- `bot-action-request`: verifies the caller's Supabase access token, verifies that the task belongs to that user, accepts only a registered bot name and an unassigned/open task, and creates an idempotent action job marked explicitly approved. Calling this endpoint is intended to be wired only to a clear owner "Approve and run" interaction.
+- `bot-action-worker`: requires the separate `BOT_WORKER_SECRET`, claims one action job through the service-role-only claim RPC, and supports only `assign_task`. It rechecks owner/task state before assigning. Unsupported actions fail closed.
+
+The task schema was checked in `src/App.jsx`: the task board uses `id`, `user_id`, `title`, `status`, and `assigned_to`; no task-level `approval_required` column was found. Approval is therefore enforced at the action-job level in this first path.
+
+**Not yet operational:** neither function is deployed, the migration is not applied, and the UI does not yet call `bot-action-request` or invoke the worker. The worker has no scheduler/automatic trigger. Do not set production secrets, deploy, apply SQL, or enable a schedule until the owner reviews the code and approves those separate steps. The existing Bot Team "workspace review" button still creates a report, not an action job.
+
+**Current supported action:** assigning one unassigned, open task to one registered bot after an explicit owner approval. No status changes, task-content edits, email sending, file moves, publishing, spending, permissions changes, or deployments are implemented.
