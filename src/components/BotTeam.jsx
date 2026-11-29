@@ -87,7 +87,15 @@ export default function BotTeam({tasks=[],logs=[],userId,onOpenTasks,onAddLog,on
       const boardMissingDue=open.filter(t=>!t.due_date);
       const boardMissingOwner=open.filter(t=>!t.assigned_to);
       const queue=[...open].sort((a,b)=>priorityRank(a)-priorityRank(b)||(a.due_date||'9999').localeCompare(b.due_date||'9999')).slice(0,5);
-      lines=['TASK BOARD CHECK',`Open tasks: ${open.length} · Unassigned: ${boardMissingOwner.length}`,`Open tasks without due dates: ${boardMissingDue.length}`,'Suggested work queue:',...(queue.length?queue.map((t,i)=>`${i+1}. ${t.title} — ${t.status} · ${t.priority||'normal'} · ${dueLabel(t)}`):['Nothing waiting in the queue.']),'Next step: review the highest-priority task, confirm its owner, and set a realistic due date.'];break;
+      const breakdown=queue.slice(0,3).flatMap((task,index)=>[
+        `TASK ${index+1}: ${task.title}`,
+        task.notes? `Existing notes to use: ${String(task.notes).slice(0,280)}` : 'Starting point: write one sentence describing the finished result.',
+        '1. Confirm the outcome and what “done” means.',
+        '2. List the smallest next actions and any materials or people needed.',
+        '3. Complete the first action, then check it against the expected result.',
+        '4. Record the outcome and the next owner-approved step.'
+      ]);
+      lines=['TASK BOARD CHECK',`Open tasks: ${open.length} · Unassigned: ${boardMissingOwner.length}`,`Open tasks without due dates: ${boardMissingDue.length}`,'Suggested work queue:',...(queue.length?queue.map((t,i)=>`${i+1}. ${t.title} — ${t.status} · ${t.priority||'normal'} · ${dueLabel(t)}`):['Nothing waiting in the queue.']),'TASK BREAKDOWN — FIRST THREE PRIORITIES:',...(breakdown.length?breakdown:['No open tasks to break down.']),'Next step: review the first breakdown, confirm the owner, and set a realistic due date.','This is a proposed plan only; Tasky has not edited the task board.'];break;
     }
     case 'Deadline Bot': {
       const upcoming=open.filter(t=>t.due_date&&t.due_date>=today()).sort((a,b)=>a.due_date.localeCompare(b.due_date)).slice(0,5);
