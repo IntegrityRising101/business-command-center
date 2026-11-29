@@ -92,7 +92,7 @@ Deno.serve(async (req) => {
       if (updateError) throw updateError;
       if (!updated) throw new Error("Task changed during execution; no assignment was saved.");
 
-      const { error: finishError } = await supabase
+      const { data: finishedJob, error: finishError } = await supabase
         .from("bot_jobs")
         .update({
           status: "completed",
@@ -103,8 +103,11 @@ Deno.serve(async (req) => {
         })
         .eq("id", job.id)
         .eq("claim_token", job.claim_token)
-        .eq("worker_id", "integrity-bot-action-worker");
+        .eq("worker_id", "integrity-bot-action-worker")
+        .select("id")
+        .maybeSingle();
       if (finishError) throw finishError;
+      if (!finishedJob) throw new Error("Task assignment was saved, but the job completion update was not confirmed.");
       return json({ claimed: true, completed: true, job_id: job.id, action: "assign_task", task: updated });
     }
 
