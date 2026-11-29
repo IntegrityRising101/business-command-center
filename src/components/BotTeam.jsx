@@ -1,6 +1,7 @@
 import BotChat from './BotChat';
 import {supabase} from '../lib/supabase';
 import {useEffect,useState} from 'react';
+import {BOT_NAMES} from '../lib/botRegistry';
 
 const bots=[
  {name:'Boss Bot',emoji:'👑',role:'Team manager',description:'Turns your saved task board into a clear owner briefing with priorities, blockers, and approval reminders.',focus:'Team priorities',color:'gold',responsibilities:['Review open and completed work','Identify urgent tasks, blockers, and approval flags','Summarize the next best owner action'],assignment:'All workstreams'},
