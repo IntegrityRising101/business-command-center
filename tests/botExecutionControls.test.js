@@ -119,9 +119,9 @@ test('Scout prepares categorized, free-first research briefs without claiming li
 test('Build Secretary creates a build status pack with action, milestone, minutes, and decision registers', async () => {
   const component = await readFile(new URL('../src/components/BotTeam.jsx', import.meta.url), 'utf8');
   const start = component.indexOf("case 'Build Secretary':");
-  const end = component.indexOf("case 'Secretary Bot':", start);
+  const end = component.indexOf("return lines.join('\\n');", start);
   assert.notEqual(start, -1, 'Build Secretary product exists');
-  assert.notEqual(end, -1, 'Secretary Bot follows Build Secretary');
+  assert.notEqual(end, -1, 'Build Secretary report ends before the report return');
   const report = component.slice(start, end);
   assert.match(report, /BUILD STATUS & DECISION PACK/);
   assert.match(report, /PRIORITIZED ACTION REGISTER/);
