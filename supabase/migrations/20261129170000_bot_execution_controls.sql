@@ -46,8 +46,8 @@ create index if not exists bot_jobs_action_claim_idx
   on public.bot_jobs(status, next_attempt_at, created_at)
   where job_kind = 'action';
 
--- The browser may continue to save and update its own read-only workspace reports.
--- It may not create or mutate executable action jobs or mark those jobs complete.
+-- Browser-created workspace reports remain owner-managed. Executable action jobs
+-- are never inserted, updated, or deleted by authenticated browser clients.
 drop policy if exists "Owners can create their bot jobs" on public.bot_jobs;
 create policy "Owners can create workspace review jobs"
   on public.bot_jobs for insert to authenticated
@@ -58,6 +58,11 @@ create policy "Owners can update workspace review jobs"
   on public.bot_jobs for update to authenticated
   using (auth.uid() = user_id and job_kind = 'workspace_review')
   with check (auth.uid() = user_id and job_kind = 'workspace_review');
+
+drop policy if exists "Owners can delete their bot jobs" on public.bot_jobs;
+create policy "Owners can delete workspace review jobs"
+  on public.bot_jobs for delete to authenticated
+  using (auth.uid() = user_id and job_kind = 'workspace_review');
 
 -- Atomic single-job claim. Only the trusted service role may invoke this function.
 create or replace function public.claim_next_bot_job(p_worker_id text)
