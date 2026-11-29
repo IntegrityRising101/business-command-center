@@ -71,6 +71,9 @@ Deno.serve(async (req) => {
   if (task.status === "Done" || task.assigned_to) {
     return json({ error: "Only unassigned, open tasks can be assigned." }, 409);
   }
+  if (task.approval_required) {
+    return json({ error: "This task has an additional approval requirement. It cannot be assigned through the current bot action until that approval workflow is implemented." }, 403);
+  }
 
   const { data: job, error: insertError } = await admin
     .from("bot_jobs")
