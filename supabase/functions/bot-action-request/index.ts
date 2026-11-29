@@ -142,7 +142,7 @@ Deno.serve(async (req) => {
       job_record_updated: false,
       task: updatedTask,
       warning: "The task was assigned, but its bot job record needs reconciliation.",
-    }, 500);
+    }, 200);
   }
 
   return json({ assigned: true, job, task: updatedTask });
