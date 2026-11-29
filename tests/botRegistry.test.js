@@ -16,10 +16,15 @@ test('bot registry has unique names and safe default capabilities', () => {
 test('task form and Bot Team page use the canonical bot registry', async () => {
   const app = await readFile(new URL('../src/App.jsx', import.meta.url), 'utf8');
   const team = await readFile(new URL('../src/components/BotTeam.jsx', import.meta.url), 'utf8');
+  const edge = await readFile(new URL('../supabase/functions/integrity-bot-chat/index.ts', import.meta.url), 'utf8');
   assert.match(app, /import \{BOT_NAMES\} from '\.\/lib\/botRegistry'/);
   assert.match(app, /\[\.\.\.BOT_NAMES/);
   assert.match(team, /import \{BOT_NAMES\} from '\.\.\/lib\/botRegistry'/);
-  for (const name of BOT_NAMES) assert.ok(team.includes(name), name + ' is missing from the visible Bot Team roster');
+  for (const name of BOT_NAMES) {
+    assert.ok(team.includes(name), name + ' is missing from the visible Bot Team roster');
+    assert.ok(edge.includes('"' + name + '"'), name + ' is missing from the Gemini specialist registry');
+  }
+  assert.match(edge, /not registered for this workspace/);
 });
 
 test('only registered assistant workspaces are accepted', () => {
