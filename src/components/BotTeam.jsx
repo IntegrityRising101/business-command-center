@@ -24,7 +24,7 @@ const priorityRank=t=>({high:0,medium:1,low:2}[String(t.priority||'').toLowerCas
 const dueLabel=t=>t.due_date||'No due date';
 const includes=(t,re)=>re.test([t.title,t.category,t.notes].filter(Boolean).join(' '));
 
-export default function BotTeam({tasks=[],logs=[],userId,onOpenTasks,onAddLog,onApplyAssignments}){
+export default function BotTeam({tasks=[],logs=[],userId,onOpenTasks,onAddLog,onApplyAssignments,onRefreshTasks}){
  const [selectedBot,setSelectedBot]=useState(null);
  const [report,setReport]=useState(null);
  const [draft,setDraft]=useState('');
@@ -34,8 +34,14 @@ export default function BotTeam({tasks=[],logs=[],userId,onOpenTasks,onAddLog,on
  const [posterAvailable,setPosterAvailable]=useState(true);
  const [voiceMessage,setVoiceMessage]=useState('');
  const [recentJobs,setRecentJobs]=useState([]);
+ const [pendingActions,setPendingActions]=useState([]);
+ const [approvalBusy,setApprovalBusy]=useState('');
  const [jobBusy,setJobBusy]=useState(false);
  useEffect(()=>{if(!userId)return;let active=true;supabase.from('bot_jobs').select('id,bot_name,title,status,result,error,created_at,completed_at').eq('user_id',userId).order('created_at',{ascending:false}).limit(12).then(({data,error})=>{if(active&&!error)setRecentJobs(data||[]);});return()=>{active=false;};},[userId]);
+ const refreshPendingActions=async()=>{if(!userId)return;const {data,error}=await supabase.from('bot_jobs').select('id,bot_name,title,status,approval_status,action_type,input_payload,created_at').eq('user_id',userId).eq('status','needs_approval').eq('approval_status','pending').order('created_at',{ascending:false}).limit(50);if(!error)setPendingActions(data||[]);};
+ useEffect(()=>{refreshPendingActions();},[userId]);
+ const resolvePendingAction=async(job,decision)=>{if(!job?.id||approvalBusy)return;setApprovalBusy(job.id);setMessage(decision==='approve'?'Applying your approval…':'Rejecting this request…');try{const {data,error}=await supabase.functions.invoke('bot-action-approval',{body:{job_id:job.id,decision}});if(error||data?.error)throw new Error(data?.error||error?.message||'The approval decision was not confirmed.');setMessage(decision==='approve'?'Approved. The task assignment was executed and verified.':'Request rejected. No task change was made.');await refreshPendingActions();if(decision==='approve'&&onRefreshTasks)await onRefreshTasks();const {data:jobs}=await supabase.from('bot_jobs').select('id,bot_name,title,status,result,error,created_at,completed_at').eq('user_id',userId).order('created_at',{ascending:false}).limit(12);setRecentJobs(jobs||[]);}catch(error){setMessage('Approval action failed: '+String(error?.message||error));}finally{setApprovalBusy('');}};
+
  useEffect(()=>()=>{if('speechSynthesis' in window)window.speechSynthesis.cancel();},[selectedBot]);
  const open=tasks.filter(isOpen);
  const done=tasks.filter(t=>t.status==='Done');
@@ -212,7 +218,7 @@ export default function BotTeam({tasks=[],logs=[],userId,onOpenTasks,onAddLog,on
  });
  const bossRecommendations=selectedBot?.name==='Boss Bot'?getBossRecommendations():[];
  const eligibleBossRecommendations=bossRecommendations.filter(item=>!item.blocked&&item.bot);
- const applySafeAssignments=async()=>{if(!onApplyAssignments||!eligibleBossRecommendations.length)return;setMessage('Boss Bot is saving eligible routine assignments…');const results=await onApplyAssignments(eligibleBossRecommendations);const succeeded=results.filter(item=>item.ok).length;const failed=results.length-succeeded;setMessage(succeeded+' routine task assignment(s) saved.'+(failed?' '+failed+' task(s) were skipped and remain for review.':''));};
+ const applySafeAssignments=async()=>{if(!onApplyAssignments||!eligibleBossRecommendations.length)return;setMessage('Boss Bot is saving eligible routine assignments…');const results=await onApplyAssignments(eligibleBossRecommendations);const succeeded=results.filter(item=>item.ok).length;const failed=results.length-succeeded;await refreshPendingActions();setMessage(succeeded+' assignment request(s) sent to the approval queue.'+(failed?' '+failed+' task(s) were skipped.':''));};
  const runBot=async bot=>{
    if(!userId){setMessage('Sign in before running and saving bot jobs.');return;}
    setJobBusy(true);setMessage(`${bot.name} is starting its workspace job…`);
@@ -279,6 +285,7 @@ export default function BotTeam({tasks=[],logs=[],userId,onOpenTasks,onAddLog,on
    <div className="bot-workspace-stats"><div><small>Related tasks</small><strong>{getAssigned(selectedBot).length}</strong></div><div><small>Open tasks</small><strong>{getAssigned(selectedBot).filter(isOpen).length}</strong></div><div><small>Completed</small><strong>{getAssigned(selectedBot).filter(t=>t.status==='Done').length}</strong></div></div>
    <h3>Responsibilities</h3><ul>{selectedBot.responsibilities.map(item=><li key={item}>{item}</li>)}</ul>
    <div className="bot-job-history"><h3>Bot Job Center</h3><p>Saved execution records for your assistants. A completed status means this rule-based workspace review ran and its report was saved; it does not mean outside actions were taken.</p>{recentJobs.length?<div className="bot-assigned-list">{recentJobs.slice(0,6).map(job=><article key={job.id}><span><strong>{job.bot_name}</strong> — {job.title}</span><small>{job.status.replace('_',' ')} · {new Date(job.created_at).toLocaleString()}</small></article>)}</div>:<p className="bot-no-assignments">No saved bot jobs yet. Run a workspace test to create the first record.</p>}</div>
+   <section className="bot-job-history"><h3>Owner Approval Queue</h3><p>These requests do not change anything until you approve them. Approval applies only to the exact task and bot shown.</p>{pendingActions.length?<div className="bot-assigned-list">{pendingActions.map(job=><article key={job.id}><span><strong>{job.bot_name}</strong> — {job.title}<small>Task ID: {job.input_payload?.task_id||'Not available'} · Requested {new Date(job.created_at).toLocaleString()}</small></span><div style={{display:'flex',gap:8,flexWrap:'wrap'}}><button type="button" className="gold" disabled={!!approvalBusy} onClick={()=>resolvePendingAction(job,'approve')}>{approvalBusy===job.id?'Working…':'Approve & run'}</button><button type="button" disabled={!!approvalBusy} onClick={()=>resolvePendingAction(job,'reject')}>Reject</button></div></article>)}</div>:<p className="bot-no-assignments">No pending action requests. When a bot requests a task assignment, it will appear here for your decision.</p>}</section>
    <BotChat userId={userId} bot={selectedBot} tasks={tasks} bots={bots}/>
    <h3>Current assignments</h3><p className="bot-assignment-label">{selectedBot.assignment}</p>
    {getAssigned(selectedBot).length?<div className="bot-assigned-list">{getAssigned(selectedBot).slice(0,6).map(task=><article key={task.id}><span>{task.title}</span><small>{task.status} · {task.priority||'normal'} priority</small></article>)}</div>:<p className="bot-no-assignments">No matching tasks yet. Run a workspace check to see general recommendations.</p>}
