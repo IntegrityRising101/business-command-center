@@ -44,7 +44,7 @@ export default function BotJobCenter({userId,bots=[],tasks=[],onAddLog}){
    const evidence=[{type:'ai_job_result',bot_name:bot.name,recorded_at:new Date().toISOString(),conversation_id:thread.id,user_message_id:userMessage.id,bot_message_id:botMessage.id,model:aiData.model||'Gemini',linked_task_id:linkedTask?.id||null}];
    const {data:completed,error:completeError}=await supabase.from('bot_jobs').update({status:'completed',finished_at:new Date().toISOString(),result_summary:result,evidence}).eq('id',job.id).eq('user_id',userId).select().single();
    if(completeError)throw completeError;setJobs(prev=>prev.map(item=>item.id===job.id?completed:item));setNotice(bot.name+' completed the AI job. Result and conversation evidence saved.');
-   if(onAddLog)await onAddLog('🤖 '+bot.name+' completed AI job: '+job.title+'.');
+   if(onAddLog){try{await onAddLog('🤖 '+bot.name+' completed AI job: '+job.title+'.');}catch(logError){setNotice(bot.name+' completed the AI job and saved its result. The daily-log entry could not be saved: '+(logError?.message||'unknown logging error'));}}
   }catch(error){
    if(job){const {data:failed}=await supabase.from('bot_jobs').update({status:'failed',finished_at:new Date().toISOString(),failure_reason:error.message||'Unknown failure'}).eq('id',job.id).eq('user_id',userId).select().single();if(failed)setJobs(prev=>prev.map(item=>item.id===job.id?failed:item));}
    setNotice('Job failed: '+(error.message||'Unknown error')+'. The job remains recorded for troubleshooting.');
