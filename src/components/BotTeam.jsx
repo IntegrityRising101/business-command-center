@@ -1,4 +1,5 @@
 import BotChat from './BotChat';
+import {supabase} from '../lib/supabase';
 import {useEffect,useState} from 'react';
 
 const bots=[
@@ -32,6 +33,9 @@ export default function BotTeam({tasks=[],logs=[],userId,onOpenTasks,onAddLog,on
  const [message,setMessage]=useState('');
  const [posterAvailable,setPosterAvailable]=useState(true);
  const [voiceMessage,setVoiceMessage]=useState('');
+ const [recentJobs,setRecentJobs]=useState([]);
+ const [jobBusy,setJobBusy]=useState(false);
+ useEffect(()=>{if(!userId)return;let active=true;supabase.from('bot_jobs').select('id,bot_name,title,status,result,error,created_at,completed_at').eq('user_id',userId).order('created_at',{ascending:false}).limit(12).then(({data,error})=>{if(active&&!error)setRecentJobs(data||[]);});return()=>{active=false;};},[userId]);
  useEffect(()=>()=>{if('speechSynthesis' in window)window.speechSynthesis.cancel();},[selectedBot]);
  const open=tasks.filter(isOpen);
  const done=tasks.filter(t=>t.status==='Done');
@@ -210,10 +214,29 @@ export default function BotTeam({tasks=[],logs=[],userId,onOpenTasks,onAddLog,on
  const eligibleBossRecommendations=bossRecommendations.filter(item=>!item.blocked&&item.bot);
  const applySafeAssignments=async()=>{if(!onApplyAssignments||!eligibleBossRecommendations.length)return;setMessage('Boss Bot is saving eligible routine assignments…');const results=await onApplyAssignments(eligibleBossRecommendations);const succeeded=results.filter(item=>item.ok).length;const failed=results.length-succeeded;setMessage(succeeded+' routine task assignment(s) saved.'+(failed?' '+failed+' task(s) were skipped and remain for review.':''));};
  const runBot=async bot=>{
-   const text=buildReport(bot);
-   setReport({name:bot.name,text,at:new Date().toLocaleString()});
-   setMessage(`${bot.name} completed a workspace check.`);
-   if(onAddLog)await onAddLog(`🤖 ${bot.name} ran a test check — ${text.split('\n')[1]||'Report prepared.'}`);
+   if(!userId){setMessage('Sign in before running and saving bot jobs.');return;}
+   setJobBusy(true);setMessage(`${bot.name} is starting its workspace job…`);
+   let jobId=null;
+   try{
+     const title=`${bot.name} — workspace review`;
+     const {data:job,error:createError}=await supabase.from('bot_jobs').insert({user_id:userId,bot_name:bot.name,title,instructions:`Run the ${bot.name} rule-based workspace review against the owner's currently loaded task and activity data. Do not change tasks, permissions, files, send messages, or spend money.`,status:'queued',priority:'medium'}).select('id').single();
+     if(createError)throw createError;
+     jobId=job.id;
+     const {error:startError}=await supabase.from('bot_jobs').update({status:'working',started_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq('id',jobId).eq('user_id',userId);
+     if(startError)throw startError;
+     const resultText=buildReport(bot);
+     const {error:finishError}=await supabase.from('bot_jobs').update({status:'completed',result:resultText,completed_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq('id',jobId).eq('user_id',userId);
+     if(finishError)throw finishError;
+     setReport({name:bot.name,text:resultText,at:new Date().toLocaleString()});
+     setMessage(`${bot.name} completed its workspace review and saved the result to Bot Job Center.`);
+     if(onAddLog)await onAddLog(`🤖 ${bot.name} completed a saved workspace review — ${resultText.split('\n')[1]||'Report prepared.'}`);
+     const {data}=await supabase.from('bot_jobs').select('id,bot_name,title,status,result,error,created_at,completed_at').eq('user_id',userId).order('created_at',{ascending:false}).limit(12);
+     setRecentJobs(data||[]);
+   }catch(error){
+     const detail=String(error?.message||'Unknown save error').slice(0,1000);
+     if(jobId)await supabase.from('bot_jobs').update({status:'failed',error:detail,updated_at:new Date().toISOString()}).eq('id',jobId).eq('user_id',userId);
+     setMessage(`${bot.name} could not save or finish the job: ${detail}`);
+   }finally{setJobBusy(false);}
  };
  const speakBot=()=>{
    const spoken=report?.name===selectedBot?.name?report.text:`Hello! I’m ${selectedBot?.name}. ${selectedBot?.description||'I am ready to help.'}`;
@@ -255,6 +278,7 @@ export default function BotTeam({tasks=[],logs=[],userId,onOpenTasks,onAddLog,on
    <p className="bot-workspace-description">{selectedBot.description}</p>
    <div className="bot-workspace-stats"><div><small>Related tasks</small><strong>{getAssigned(selectedBot).length}</strong></div><div><small>Open tasks</small><strong>{getAssigned(selectedBot).filter(isOpen).length}</strong></div><div><small>Completed</small><strong>{getAssigned(selectedBot).filter(t=>t.status==='Done').length}</strong></div></div>
    <h3>Responsibilities</h3><ul>{selectedBot.responsibilities.map(item=><li key={item}>{item}</li>)}</ul>
+   <div className="bot-job-history"><h3>Bot Job Center</h3><p>Saved execution records for your assistants. A completed status means this rule-based workspace review ran and its report was saved; it does not mean outside actions were taken.</p>{recentJobs.length?<div className="bot-assigned-list">{recentJobs.slice(0,6).map(job=><article key={job.id}><span><strong>{job.bot_name}</strong> — {job.title}</span><small>{job.status.replace('_',' ')} · {new Date(job.created_at).toLocaleString()}</small></article>)}</div>:<p className="bot-no-assignments">No saved bot jobs yet. Run a workspace test to create the first record.</p>}</div>
    <BotChat userId={userId} bot={selectedBot} tasks={tasks} bots={bots}/>
    <h3>Current assignments</h3><p className="bot-assignment-label">{selectedBot.assignment}</p>
    {getAssigned(selectedBot).length?<div className="bot-assigned-list">{getAssigned(selectedBot).slice(0,6).map(task=><article key={task.id}><span>{task.title}</span><small>{task.status} · {task.priority||'normal'} priority</small></article>)}</div>:<p className="bot-no-assignments">No matching tasks yet. Run a workspace check to see general recommendations.</p>}
@@ -266,7 +290,7 @@ export default function BotTeam({tasks=[],logs=[],userId,onOpenTasks,onAddLog,on
     <small className="boss-assignment-note">Assignments update only the selected task's Assigned To field. They do not start work, change status, alter due dates, or grant execution permissions.</small>
    </section>}
    {selectedBot.name==='Maily'&&<div className="bot-test-panel"><h3>Draft a test email</h3><label>Recipient name (optional)<input value={draftRecipient} onChange={e=>setDraftRecipient(e.target.value)} placeholder="Name or organization"/></label><label>Purpose<textarea rows="2" value={draftPurpose} onChange={e=>setDraftPurpose(e.target.value)}/></label><button type="button" className="gold" onClick={makeDraft}>Create email draft</button>{draft&&<><label>Editable draft<textarea rows="12" value={draft} onChange={e=>setDraft(e.target.value)}/></label><button type="button" onClick={copyDraft}>Copy draft</button></>}</div>}
-   <div className="bot-workspace-actions"><button type="button" onClick={()=>runBot(selectedBot)}>Run workspace test</button><button type="button" onClick={()=>{setSelectedBot(null);onOpenTasks?.()}}>Open task board</button><button type="button" className="gold" onClick={()=>setSelectedBot(null)}>Close</button></div>
+   <div className="bot-workspace-actions"><button type="button" disabled={jobBusy} onClick={()=>runBot(selectedBot)}>{jobBusy?'Running and saving…':'Run workspace test'}</button><button type="button" onClick={()=>{setSelectedBot(null);onOpenTasks?.()}}>Open task board</button><button type="button" className="gold" onClick={()=>setSelectedBot(null)}>Close</button></div>
    <div className="bot-voice-controls"><button type="button" onClick={speakBot}>🔊 Speak {selectedBot.name}</button><button type="button" onClick={stopBotVoice}>Stop voice</button><small aria-live="polite">{voiceMessage||'Voice plays only when you press Speak.'}</small></div>
    {report?.name===selectedBot.name&&<div className="bot-run-report"><div><strong>{selectedBot.name} report</strong><small>{report.at}</small></div><pre>{report.text}</pre></div>}
    {message&&<p className="bot-test-message" role="status">{message}</p>}
