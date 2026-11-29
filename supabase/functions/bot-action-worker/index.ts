@@ -67,7 +67,7 @@ Deno.serve(async (req) => {
 
       const { data: task, error: readError } = await supabase
         .from("tasks")
-        .select("id,user_id,title,status,assigned_to,approval_required")
+        .select("id,user_id,title,status,assigned_to")
         .eq("id", taskId)
         .eq("user_id", job.user_id)
         .maybeSingle();
@@ -75,9 +75,6 @@ Deno.serve(async (req) => {
       if (!task) throw new Error("Task not found for this job owner.");
       if (task.status === "Done" || task.assigned_to) {
         throw new Error("Task is already completed or assigned; no change made.");
-      }
-      if (task.approval_required) {
-        throw new Error("Task itself requires owner review; assignment is blocked.");
       }
 
       const { data: updated, error: updateError } = await supabase
