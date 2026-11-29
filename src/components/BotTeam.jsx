@@ -44,6 +44,9 @@ export default function BotTeam({tasks=[],logs=[],userId,onOpenTasks,onAddLog,on
  const assigned=tasks.filter(t=>t.assigned_to).length;
  const unassigned=open.filter(t=>!t.assigned_to).length;
  const approvalNeeded=open.filter(t=>t.approval_required).length;
+ const boardMissingDue=open.filter(t=>!t.due_date).length;
+ const boardMissingOwner=open.filter(t=>!t.assigned_to).length;
+ const boardSummary=`TASK BOARD BASELINE (all tasks): ${tasks.length} total · ${open.length} open · ${done.length} completed · ${overdue.length} overdue · ${boardMissingDue} open without due dates · ${boardMissingOwner} unassigned · ${approvalNeeded} approval flags`;
 
  const getAssigned=bot=>{
    const explicit=tasks.filter(t=>t.assigned_to===bot.name);
@@ -82,7 +85,7 @@ export default function BotTeam({tasks=[],logs=[],userId,onOpenTasks,onAddLog,on
     }
     case 'Tasky': {
       const queue=[...open].sort((a,b)=>priorityRank(a)-priorityRank(b)).slice(0,5);
-      lines=['TASK BOARD CHECK',`Open tasks: ${open.length} · Unassigned: ${unassigned}`,`Open tasks without due dates: ${missingDue.length}`,'Suggested work queue:',...(queue.length?queue.map((t,i)=>`${i+1}. ${t.title} — ${t.status} · ${t.priority||'normal'}`):['Nothing waiting in the queue.']),'Next step: assign an owner and due date to the most important unassigned task.'];break;
+      lines=['TASK BOARD CHECK',`Open tasks: ${open.length} · Unassigned: ${unassigned}`,`Open tasks without due dates: ${boardMissingDue}`,'Suggested work queue:',...(queue.length?queue.map((t,i)=>`${i+1}. ${t.title} — ${t.status} · ${t.priority||'normal'}`):['Nothing waiting in the queue.']),unassigned>0?'Next step: review and assign an owner to unassigned open tasks.':boardMissingDue>0?'Next step: add due dates to open tasks that are missing them.':overdue.length>0?'Next step: review overdue tasks.':'Next step: begin the highest-priority task in the queue.'];break;
     }
     case 'Deadline Bot': {
       const upcoming=open.filter(t=>t.due_date&&t.due_date>=today()).sort((a,b)=>a.due_date.localeCompare(b.due_date)).slice(0,5);
@@ -119,8 +122,8 @@ export default function BotTeam({tasks=[],logs=[],userId,onOpenTasks,onAddLog,on
       const classify=t=>{
         const value=[t.title,t.category,t.notes].filter(Boolean).join(' ').toLowerCase();
         if(/security|privacy|permission|auth|authentication|secret|credential|policy|schema|database access/.test(value))return 'Security & owner decisions';
-        if(/supabase|database|edge function|api|backend|integration|workflow/.test(value))return 'Backend & integrations';
         if(/bug|test|testing|qa|quality|verify|verification/.test(value))return 'Testing & verification';
+        if(/supabase|database|edge function|api|backend|integration|workflow/.test(value))return 'Backend & integrations';
         if(/deploy|deployment|release|launch|publish|production/.test(value))return 'Release readiness';
         if(/design|layout|navigation|mobile|interface|frontend|page|screen/.test(value))return 'Frontend & experience';
         return 'Planning & coordination';
@@ -173,7 +176,7 @@ export default function BotTeam({tasks=[],logs=[],userId,onOpenTasks,onAddLog,on
         '• Bot permissions and approval gates — confirm bots cannot independently change access, publish, spend, or deploy.'
       ];
       lines=[
-        'SECURITY & POLICY MONITOR — READ-ONLY REVIEW',
+        'SECURITY & POLICY MONITOR — READ-ONLY REVIEW','Scope: matching security, privacy, access, backup, and policy tasks only.',
         `Matching saved tasks: ${securityTasks.length} · Open: ${securityOpen.length} · Marked Done: ${securityDone.length}`,
         `Overdue: ${overdueSecurity.length} · High priority: ${highRisk.length} · Owner approval flagged: ${ownerReview.length}`,
         'TASK-BOARD FINDINGS:',
@@ -193,9 +196,10 @@ export default function BotTeam({tasks=[],logs=[],userId,onOpenTasks,onAddLog,on
       const undated=buildOpen.filter(t=>!t.due_date);
       const unassignedBuild=buildOpen.filter(t=>!t.assigned_to);
       const next=[...buildOpen].sort((a,b)=>priorityRank(a)-priorityRank(b)||(a.due_date||'9999').localeCompare(b.due_date||'9999')).slice(0,5);
-      lines=['BUILD SECRETARY — DAILY ORGANIZATION',`Build-related records: ${buildTasks.length} · Open action items: ${buildOpen.length} · Completed: ${buildTasks.length-buildOpen.length}`,`Missing due dates: ${undated.length} · Missing owners: ${unassignedBuild.length}`,'Priority follow-ups:',...(next.length?next.map((t,i)=>`${i+1}. ${t.title} — ${t.priority||'normal'} · ${t.assigned_to||'Owner not assigned'} · ${dueLabel(t)}`):['No matching open build action items found.']),'Secretary checklist:','• Record meeting date, attendees, decisions, and unresolved questions.','• Convert each approved decision into an action item with an owner and due date.','• Prepare follow-up reminders for the owner to review.','• Keep build notes and status summaries organized.','This workspace reads saved task data and prepares records only. It does not send messages or change tasks.'];break;
+      lines=['BUILD SECRETARY — DAILY ORGANIZATION','Scope: build, meeting, decision, action-item, milestone, release, launch, and documentation tasks only.',`Build-related records: ${buildTasks.length} · Open action items: ${buildOpen.length} · Completed: ${buildTasks.length-buildOpen.length}`,`Missing due dates: ${undated.length} · Missing owners: ${unassignedBuild.length}`,'Priority follow-ups:',...(next.length?next.map((t,i)=>`${i+1}. ${t.title} — ${t.priority||'normal'} · ${t.assigned_to||'Owner not assigned'} · ${dueLabel(t)}`):['No matching open build action items found.']),'Secretary checklist:','• Record meeting date, attendees, decisions, and unresolved questions.','• Convert each approved decision into an action item with an owner and due date.','• Prepare follow-up reminders for the owner to review.','• Keep build notes and status summaries organized.','This workspace reads saved task data and prepares records only. It does not send messages or change tasks.'];break;
     }
    }
+   lines.splice(1,0,boardSummary);
    return lines.join('\n');
  };
 
