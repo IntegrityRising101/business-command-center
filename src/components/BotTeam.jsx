@@ -75,7 +75,32 @@ export default function BotTeam({tasks=[],logs=[],userId,onOpenTasks,onAddLog,on
       const needsReview=tasks.filter(t=>t.status==='Done'&&!t.completed_at);
       const lastSeven=Date.now()-7*24*60*60*1000;
       const weekly=verified.filter(t=>Date.parse(t.completed_at)>=lastSeven);
-      lines=['SECRETARY BOT · VERIFIED ADMINISTRATIVE REPORT',`Verified completed tasks on record: ${verified.length}`,`Verified completions in the last 7 days: ${weekly.length}`,`Marked Done but missing completion timestamp: ${needsReview.length}`,`Open work: ${open.length} · Overdue: ${overdue.length} · Owner approvals: ${approvalNeeded}`,'Verified recent completions:',...(weekly.length?weekly.slice(0,8).map(t=>`• ${t.title} — ${t.category||'General'} · ${t.assigned_to||'No assignee'} · ${t.completed_at}`):['No verified completions in the last 7 days.']),'Verification queue:',...(needsReview.length?needsReview.slice(0,8).map(t=>`• ${t.title} — completion date needs owner verification`):['No missing completion timestamps found.']),'This report uses saved task records only. It does not invent completion dates, evidence, approvals, or deliverables.'];break;
+      const openByPriority=[...open].sort((a,b)=>priorityRank(a)-priorityRank(b)||(a.due_date||'9999').localeCompare(b.due_date||'9999')).slice(0,8);
+      const dateStamp=new Date().toISOString().slice(0,10);
+      lines=[
+        'SECRETARY BOT — DAILY OFFICE PACKET',
+        `Prepared: ${dateStamp}`,
+        '',
+        '1. VERIFIED COMPLETION REGISTER',
+        `Verified completed tasks on record: ${verified.length}`,
+        `Verified completions in the last 7 days: ${weekly.length}`,
+        ...(weekly.length?weekly.map((t,i)=>`${i+1}. ${t.title} | ${t.category||'General'} | Owner: ${t.assigned_to||'Not recorded'} | Completed: ${t.completed_at}`):['No verified completions in the last 7 days.']),
+        '',
+        '2. COMPLETION VERIFICATION QUEUE',
+        `Done status without completion timestamp: ${needsReview.length}`,
+        ...(needsReview.length?needsReview.map((t,i)=>`${i+1}. ${t.title} | Verify actual completion date and evidence with owner`):['No records awaiting completion-date verification.']),
+        '',
+        '3. OPEN WORK REGISTER',
+        `Open: ${open.length} | Overdue: ${overdue.length} | Owner approvals: ${approvalNeeded} | Unassigned: ${unassigned}`,
+        ...(openByPriority.length?openByPriority.map((t,i)=>`${i+1}. ${t.title} | ${t.priority||'Normal'} | Owner: ${t.assigned_to||'Unassigned'} | Due: ${dueLabel(t)}${t.approval_required?' | OWNER APPROVAL REQUIRED':''}`):['No open tasks.']),
+        '',
+        '4. OWNER FOLLOW-UP LIST',
+        ...(needsReview.length?needsReview.map(t=>`• Verify completion record: ${t.title}`):[]),
+        ...(overdue.length?overdue.map(t=>`• Review overdue item: ${t.title}`):[]),
+        ...(approvalNeeded?open.filter(t=>t.approval_required).map(t=>`• Owner decision required: ${t.title}`):[]),
+        '5. RECORD INTEGRITY NOTE',
+        'Only saved task fields are reported. Missing dates are not guessed; completion is not treated as verified without a saved completion timestamp. This packet does not change task records or send messages.'
+      ];break;
     }
     case 'Boss Bot': {
       const top=[...open].sort((a,b)=>priorityRank(a)-priorityRank(b)||(a.due_date||'9999').localeCompare(b.due_date||'9999')).slice(0,3);
@@ -315,10 +340,43 @@ export default function BotTeam({tasks=[],logs=[],userId,onOpenTasks,onAddLog,on
     case 'Build Secretary': {
       const buildTasks=tasks.filter(t=>includes(t,/build|meeting|agenda|minutes|decision|action item|follow.?up|status report|milestone|release|launch|documentation/i));
       const buildOpen=buildTasks.filter(isOpen);
+      const buildDone=buildTasks.filter(t=>t.status==='Done');
       const undated=buildOpen.filter(t=>!t.due_date);
       const unassignedBuild=buildOpen.filter(t=>!t.assigned_to);
-      const next=[...buildOpen].sort((a,b)=>priorityRank(a)-priorityRank(b)||(a.due_date||'9999').localeCompare(b.due_date||'9999')).slice(0,5);
-      lines=['BUILD SECRETARY — DAILY ORGANIZATION',`Build-related records: ${buildTasks.length} · Open action items: ${buildOpen.length} · Completed: ${buildTasks.length-buildOpen.length}`,`Missing due dates: ${undated.length} · Missing owners: ${unassignedBuild.length}`,'Priority follow-ups:',...(next.length?next.map((t,i)=>`${i+1}. ${t.title} — ${t.priority||'normal'} · ${t.assigned_to||'Owner not assigned'} · ${dueLabel(t)}`):['No matching open build action items found.']),'Secretary checklist:','• Record meeting date, attendees, decisions, and unresolved questions.','• Convert each approved decision into an action item with an owner and due date.','• Prepare follow-up reminders for the owner to review.','• Keep build notes and status summaries organized.','This workspace reads saved task data and prepares records only. It does not send messages or change tasks.'];break;
+      const approvals=buildOpen.filter(t=>t.approval_required);
+      const next=[...buildOpen].sort((a,b)=>priorityRank(a)-priorityRank(b)||(a.due_date||'9999').localeCompare(b.due_date||'9999')).slice(0,8);
+      const stamp=new Date().toISOString().slice(0,10);
+      lines=[
+        'BUILD SECRETARY — BUILD STATUS & DECISION PACK',
+        `Prepared: ${stamp}`,
+        '',
+        '1. BUILD STATUS SNAPSHOT',
+        `Related records: ${buildTasks.length} | Open: ${buildOpen.length} | Done: ${buildDone.length}`,
+        `Missing owners: ${unassignedBuild.length} | Missing due dates: ${undated.length} | Owner approval flags: ${approvals.length}`,
+        '',
+        '2. PRIORITIZED ACTION REGISTER',
+        ...(next.length?next.map((t,i)=>`${i+1}. ${t.title} | Priority: ${t.priority||'Normal'} | Owner: ${t.assigned_to||'Unassigned'} | Due: ${dueLabel(t)}${t.approval_required?' | OWNER APPROVAL REQUIRED':''}`):['No matching open build action items.']),
+        '',
+        '3. MILESTONE & RELEASE CHECKLIST',
+        '• Confirm the intended outcome and acceptance criteria for each milestone.',
+        '• Link the exact commit, build, test result, or artifact when one exists.',
+        '• Record unresolved blockers, dependencies, and rollback considerations.',
+        '• Do not mark a release ready until required checks and owner review are complete.',
+        '',
+        '4. MEETING MINUTES TEMPLATE',
+        'Date/time: [add meeting date and time]',
+        'Attendees: [add attendees]',
+        'Purpose: [state the decision or milestone under review]',
+        'Decisions approved: [record only decisions actually made]',
+        'Open questions / blockers: [record unresolved items]',
+        '',
+        '5. DECISION REGISTER',
+        'No new decisions are inferred from task records. Add each decision with date, decision owner, rationale, and approval evidence.',
+        '',
+        '6. FOLLOW-UP REGISTER',
+        ...(next.length?next.map(t=>`• ${t.title} — owner: ${t.assigned_to||'unassigned'} — due: ${dueLabel(t)}`):['No follow-ups currently identified from matching tasks.']),
+        'BOUNDARIES: This is a saved planning artifact built from task data plus clearly labeled templates. It does not claim a meeting occurred, invent decisions, send reminders, change tasks, or approve a release.'
+      ];break;
     }
    }
    return lines.join('\n');
