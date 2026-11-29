@@ -126,7 +126,7 @@ Deno.serve(async (request) => {
         .limit(20),
       // Read-only task context: the signed-in owner's own rows, protected by RLS.
       supabase.from("tasks")
-        .select("title, category, status, priority, due_date, assigned_to, approval_required, notes, completed_at")
+        .select("id, title, category, status, priority, due_date, assigned_to, approval_required, notes, completed_at, created_at")
         .eq("user_id", userId)
         .order("created_at", { ascending: false })
         .limit(200),
