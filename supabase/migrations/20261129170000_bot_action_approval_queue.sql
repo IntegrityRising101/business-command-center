@@ -80,7 +80,7 @@ declare
   v_task_id uuid;
   v_bot_name text;
 begin
-  if p_user_id is null or p_job_id is null or p_decision not in ('approve','reject') then
+  if p_user_id is null or p_job_id is null or p_decision is null or p_decision not in ('approve','reject') then
     raise exception 'Invalid owner, job, or decision';
   end if;
 
@@ -121,6 +121,9 @@ begin
 
   v_task_id := (v_job.input_payload->>'task_id')::uuid;
   v_bot_name := v_job.input_payload->>'bot_name';
+  if v_job.task_id is distinct from v_task_id then
+    raise exception 'Approval request task reference does not match its payload';
+  end if;
 
   select * into v_task
     from public.tasks
