@@ -62,7 +62,7 @@ Deno.serve(async (req) => {
   });
   const { data: task, error: taskError } = await admin
     .from("tasks")
-    .select("id,title,status,assigned_to")
+    .select("id,title,status,assigned_to,approval_required,approval_status")
     .eq("id", taskId)
     .eq("user_id", userId)
     .maybeSingle();
@@ -70,6 +70,9 @@ Deno.serve(async (req) => {
   if (!task) return json({ error: "Task not found in your account." }, 404);
   if (task.status === "Done" || task.assigned_to) {
     return json({ error: "Only unassigned, open tasks can be assigned." }, 409);
+  }
+  if (task.approval_required && task.approval_status !== "approved") {
+    return json({ error: "This task requires its own owner approval before assignment." }, 403);
   }
 
   const { data: job, error: insertError } = await admin
