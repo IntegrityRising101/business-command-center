@@ -83,3 +83,34 @@ test('Brainy analyzes priority mix, owner workload, and high-priority gaps', asy
   assert.match(report, /TOP PRIORITY QUEUE/);
   assert.match(report, /does not infer staff capacity, change assignments, or edit task records/);
 });
+
+
+test('Doc Bot creates a classified records plan and keeps file operations approval-gated', async () => {
+  const component = await readFile(new URL('../src/components/BotTeam.jsx', import.meta.url), 'utf8');
+  const start = component.indexOf("case 'Doc Bot':");
+  const end = component.indexOf("case 'Scout':", start);
+  assert.notEqual(start, -1, 'Doc Bot report exists');
+  assert.notEqual(end, -1, 'Scout report follows Doc Bot');
+  const report = component.slice(start, end);
+  assert.match(report, /Business Plans & Policies/);
+  assert.match(report, /Books & Publishing/);
+  assert.match(report, /Academy Courses & Workbooks/);
+  assert.match(report, /Finance & Administration/);
+  assert.match(report, /OWNER APPROVAL FLAGGED/);
+  assert.match(report, /does not move, rename, share, publish, or delete anything/);
+});
+
+test('Scout prepares categorized, free-first research briefs without claiming live research', async () => {
+  const component = await readFile(new URL('../src/components/BotTeam.jsx', import.meta.url), 'utf8');
+  const start = component.indexOf("case 'Scout':");
+  const end = component.indexOf("case 'Brainy':", start);
+  assert.notEqual(start, -1, 'Scout report exists');
+  assert.notEqual(end, -1, 'Brainy report follows Scout');
+  const report = component.slice(start, end);
+  assert.match(report, /Funding & grants/);
+  assert.match(report, /Partners & community/);
+  assert.match(report, /Tools & resources/);
+  assert.match(report, /Research brief:/);
+  assert.match(report, /FREE-FIRST RULE/);
+  assert.match(report, /has not searched the web or verified current opportunities/);
+});
