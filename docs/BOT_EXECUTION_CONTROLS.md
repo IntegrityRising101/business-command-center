@@ -2,7 +2,7 @@
 
 ## What this migration changes
 
-This migration is proposed for an isolated development database only. It has not been applied to the live Supabase project.
+This migration was applied to the live Supabase project on 2026-11-29 after passing the no-cost PostgreSQL integration workflow. Do not reapply it manually.
 
 - Distinguishes `workspace_review` records from executable `action` jobs.
 - Preserves existing records as `workspace_review` through the column default.
@@ -15,7 +15,7 @@ This migration is proposed for an isolated development database only. It has not
 
 ## Deliberate limitations
 
-The database migration and Edge Functions are still review-only and not deployed. The existing workspace review UI remains a rule-based report generator, not an autonomous agent. The current narrow action endpoint is synchronous; the separate worker foundation is not scheduled or activated. Additional integration tests and atomicity/reconciliation work remain required before the worker can safely be activated.
+The database migrations are applied to the live Supabase project. The owner-authenticated `bot-action-request` Edge Function is deployed with JWT verification enabled. The existing workspace review UI remains a rule-based report generator, not an autonomous agent. The current narrow action endpoint is synchronous; the separate worker foundation is not scheduled or activated. Additional integration tests and atomicity/reconciliation work remain required before the worker can safely be activated.
 
 ## Verified against the current live schema (read-only inspection)
 
@@ -29,10 +29,9 @@ This schema and policy inspection was read-only. No live database rows, policies
 ## Before any live application
 
 1. Reconcile the repository migration history with the live Supabase migration history.
-2. Test this migration against a disposable Supabase development database. Supabase branching is unavailable on the current plan; do not upgrade solely for this step.
-3. Verify owner isolation and role grants with separate authenticated users.
-4. Add integration tests for concurrent claims, stale leases, idempotent retries, approval bypass attempts, and forged browser updates/deletes.
-5. Review and approve the worker implementation separately.
+2. Before enabling the live UI, test an authenticated owner assignment from the app and verify a second account cannot access or assign the first account's tasks.
+3. Add deeper concurrency, stale-lease, idempotent-retry, and forged browser update/delete tests before activating the queued worker.
+4. Review and approve the worker implementation separately; it remains undeployed and unscheduled.
 
 No production migration, merge, or deployment is authorized by this change.
 
@@ -48,6 +47,6 @@ Two Edge Functions now define a narrow, owner-authorized task-assignment path:
 
 Read-only inspection of the live Supabase schema confirmed `tasks.approval_required`, `tasks.approval_status`, `tasks.owner_approved_at`, and `tasks.owner_approved_by` are present. The request and worker now require an explicitly approved task to have `approval_status = 'approved'`, a non-null `owner_approved_at`, and `owner_approved_by` matching the task owner. The action job separately records the owner's explicit assignment confirmation (`approval_required = true`, `approval_status = 'approved'`).
 
-**Code path now wired, but not live:** the Boss Bot assignment controls call `bot-action-request` after an explicit confirmation. The endpoint performs the assignment synchronously and saves a completed action record. Neither Edge Function is deployed and the migration is not applied, so this cannot work in the live app until separately approved deployment and database steps are completed. The separate worker has no scheduler/automatic trigger and is not required for the synchronous first assignment flow.
+**Code path now wired, but not live:** the Boss Bot assignment controls call `bot-action-request` after an explicit confirmation. The endpoint performs the assignment synchronously and saves a completed action record. The migration is applied and `bot-action-request` is deployed; the frontend changes remain on this draft PR and are not live until the PR is released. The separate worker remains undeployed and unscheduled. The separate worker has no scheduler/automatic trigger and is not required for the synchronous first assignment flow.
 
 **Current supported action:** assigning one unassigned, open task to one registered bot after explicit owner approval. The task-level `approval_required` flag is informational in the current task schema; the action itself is gated by the owner confirmation and the protected approved action-job record. No status changes, task-content edits, email sending, file moves, publishing, spending, permissions changes, or deployments are implemented.
