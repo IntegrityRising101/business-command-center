@@ -9,11 +9,16 @@ insert into public.tasks(id,user_id,title,status,approval_required) values
  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa4','11111111-1111-4111-8111-111111111111','Completed task','Done',false),
  ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1','22222222-2222-4222-8222-222222222222','Other owner task','Planned',false);
 update public.tasks set assigned_to='Tasky' where id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3';
+insert into public.tasks(id,user_id,title,status,approval_required,approval_status,owner_approved_at,owner_approved_by)
+values ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa6','11111111-1111-4111-8111-111111111111','Owner-approved task','Planned',true,'approved',now(),'11111111-1111-4111-8111-111111111111');
+
 
 set role service_role;
 select public.request_bot_task_assignment('11111111-1111-4111-8111-111111111111','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1','Tasky');
+select public.request_bot_task_assignment('11111111-1111-4111-8111-111111111111','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa6','Brainy');
 do $$ begin
   if (select assigned_to from public.tasks where id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1') <> 'Tasky' then raise exception 'Eligible task was not assigned'; end if;
+  if (select assigned_to from public.tasks where id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa6') <> 'Brainy' then raise exception 'Previously owner-approved task was not assigned'; end if;
   if not exists(select 1 from public.bot_jobs where idempotency_key='assign-task:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1:Tasky' and task_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1' and status='completed' and approval_status='approved') then raise exception 'Owner-approved assignment record or source-task link missing'; end if;
   begin
     perform public.request_bot_task_assignment('11111111-1111-4111-8111-111111111111','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2','Tasky');
