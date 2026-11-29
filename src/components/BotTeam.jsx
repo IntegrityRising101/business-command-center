@@ -82,8 +82,12 @@ export default function BotTeam({tasks=[],logs=[],userId,onOpenTasks,onAddLog,on
       lines=['OWNER BRIEFING',`Open tasks: ${open.length} · Completed: ${done.length} · Overdue: ${overdue.length}`,`Owner approvals flagged: ${approvalNeeded} · Unassigned open tasks: ${unassigned}`,'Top priorities:',...(top.length?top.map((t,i)=>`${i+1}. ${t.title} — ${t.priority||'normal'} · ${dueLabel(t)}`):['No open tasks right now.']),'Recommended owner action: review the highest-priority item and confirm its next step.'];break;
     }
     case 'Tasky': {
-      const queue=[...open].sort((a,b)=>priorityRank(a)-priorityRank(b)).slice(0,5);
-      lines=['TASK BOARD CHECK',`Open tasks: ${open.length} · Unassigned: ${unassigned}`,`Open tasks without due dates: ${missingDue.length}`,'Suggested work queue:',...(queue.length?queue.map((t,i)=>`${i+1}. ${t.title} — ${t.status} · ${t.priority||'normal'}`):['Nothing waiting in the queue.']),'Next step: assign an owner and due date to the most important unassigned task.'];break;
+      // Tasky reports on the entire board, not only tasks currently assigned to Tasky.
+      // Keep these totals aligned with Deadline Bot and the dashboard.
+      const boardMissingDue=open.filter(t=>!t.due_date);
+      const boardMissingOwner=open.filter(t=>!t.assigned_to);
+      const queue=[...open].sort((a,b)=>priorityRank(a)-priorityRank(b)||(a.due_date||'9999').localeCompare(b.due_date||'9999')).slice(0,5);
+      lines=['TASK BOARD CHECK',`Open tasks: ${open.length} · Unassigned: ${boardMissingOwner.length}`,`Open tasks without due dates: ${boardMissingDue.length}`,'Suggested work queue:',...(queue.length?queue.map((t,i)=>`${i+1}. ${t.title} — ${t.status} · ${t.priority||'normal'} · ${dueLabel(t)}`):['Nothing waiting in the queue.']),'Next step: review the highest-priority task, confirm its owner, and set a realistic due date.'];break;
     }
     case 'Deadline Bot': {
       const upcoming=open.filter(t=>t.due_date&&t.due_date>=today()).sort((a,b)=>a.due_date.localeCompare(b.due_date)).slice(0,5);
