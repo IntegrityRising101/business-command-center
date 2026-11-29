@@ -191,3 +191,13 @@ test('Cheer Bot creates a progress board from recorded wins and completed tasks 
   assert.match(report, /NEXT MOMENTUM MOVES/);
   assert.match(report, /does not invent achievements/);
 });
+
+
+test('Bot Job Center exposes downloadable saved work products', async () => {
+  const component = await readFile(new URL('../src/components/BotTeam.jsx', import.meta.url), 'utf8');
+  assert.match(component, /const downloadJobProduct=job=>/);
+  assert.match(component, /new Blob\(\[String\(job.result\)\]/);
+  assert.match(component, /link.download=\`\$\{safeName\}\.txt\`/);
+  assert.match(component, /Download product/);
+  assert.match(component, /disabled=\{!job.result\}/);
+});
