@@ -76,6 +76,9 @@ Deno.serve(async (req) => {
       if (task.status === "Done" || task.assigned_to) {
         throw new Error("Task is already completed or assigned; no change made.");
       }
+      if (task.approval_required) {
+        throw new Error("Task has an additional approval requirement not supported by this worker; no change made.");
+      }
 
       const { data: updated, error: updateError } = await supabase
         .from("tasks")
