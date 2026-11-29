@@ -201,3 +201,31 @@ test('Bot Job Center exposes downloadable saved work products', async () => {
   assert.match(component, /Download product/);
   assert.match(component, /disabled=\{!job.result\}/);
 });
+
+
+test('Program Manager creates a software delivery coordination pack with release gates', async () => {
+  const component = await readFile(new URL('../src/components/BotTeam.jsx', import.meta.url), 'utf8');
+  const start = component.indexOf("case 'Program Manager Bot':");
+  const end = component.indexOf("case 'Security & Policy Monitor':", start);
+  assert.notEqual(start, -1);
+  assert.notEqual(end, -1);
+  const report = component.slice(start, end);
+  assert.match(report, /SOFTWARE DELIVERY COORDINATION/);
+  assert.match(report, /WORKSTREAM HEALTH/);
+  assert.match(report, /RECOMMENDED BOT HANDOFFS/);
+  assert.match(report, /RELEASE GATE/);
+  assert.match(report, /does not assign work, edit code/);
+});
+
+test('Security Monitor creates an explicit verification checklist without claiming a live audit', async () => {
+  const component = await readFile(new URL('../src/components/BotTeam.jsx', import.meta.url), 'utf8');
+  const start = component.indexOf("case 'Security & Policy Monitor':");
+  const end = component.indexOf("case 'Build Secretary':", start);
+  assert.notEqual(start, -1);
+  assert.notEqual(end, -1);
+  const report = component.slice(start, end);
+  assert.match(report, /READ-ONLY REVIEW/);
+  assert.match(report, /DIRECT VERIFICATION CHECKLIST/);
+  assert.match(report, /has NOT inspected live Supabase policies/);
+  assert.match(report, /No permissions, policies, secrets/);
+});
