@@ -53,3 +53,33 @@ test('Tasky reports whole-board counts consistently with Deadline Bot', async ()
   assert.match(taskyReport, /Confirm the outcome and what/);
   assert.match(taskyReport, /has not edited the task board/);
 });
+
+
+test('Deadline Bot provides separate urgency buckets without editing tasks', async () => {
+  const component = await readFile(new URL('../src/components/BotTeam.jsx', import.meta.url), 'utf8');
+  const start = component.indexOf("case 'Deadline Bot':");
+  const end = component.indexOf("case 'Doc Bot':", start);
+  assert.notEqual(start, -1, 'Deadline Bot report exists');
+  assert.notEqual(end, -1, 'Doc Bot report follows Deadline Bot');
+  const report = component.slice(start, end);
+  assert.match(report, /OVERDUE — OWNER ATTENTION/);
+  assert.match(report, /DUE TODAY/);
+  assert.match(report, /NEXT 7 DAYS/);
+  assert.match(report, /MISSING DUE DATES/);
+  assert.match(report, /has not changed task dates, owners, or statuses/);
+});
+
+test('Brainy analyzes priority mix, owner workload, and high-priority gaps', async () => {
+  const component = await readFile(new URL('../src/components/BotTeam.jsx', import.meta.url), 'utf8');
+  const start = component.indexOf("case 'Brainy':");
+  const end = component.indexOf("case 'Maily':", start);
+  assert.notEqual(start, -1, 'Brainy report exists');
+  assert.notEqual(end, -1, 'Maily report follows Brainy');
+  const report = component.slice(start, end);
+  assert.match(report, /priorityCounts/);
+  assert.match(report, /ownerLoad/);
+  assert.match(report, /highNoDate/);
+  assert.match(report, /highNoOwner/);
+  assert.match(report, /TOP PRIORITY QUEUE/);
+  assert.match(report, /does not infer staff capacity, change assignments, or edit task records/);
+});
