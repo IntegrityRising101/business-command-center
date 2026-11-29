@@ -103,8 +103,38 @@ export default function BotTeam({tasks=[],logs=[],userId,onOpenTasks,onAddLog,on
       ];break;
     }
     case 'Boss Bot': {
-      const top=[...open].sort((a,b)=>priorityRank(a)-priorityRank(b)||(a.due_date||'9999').localeCompare(b.due_date||'9999')).slice(0,3);
-      lines=['OWNER BRIEFING',`Open tasks: ${open.length} · Completed: ${done.length} · Overdue: ${overdue.length}`,`Owner approvals flagged: ${approvalNeeded} · Unassigned open tasks: ${unassigned}`,'Top priorities:',...(top.length?top.map((t,i)=>`${i+1}. ${t.title} — ${t.priority||'normal'} · ${dueLabel(t)}`):['No open tasks right now.']),'Recommended owner action: review the highest-priority item and confirm its next step.'];break;
+      const sorted=[...open].sort((a,b)=>priorityRank(a)-priorityRank(b)||(a.due_date||'9999').localeCompare(b.due_date||'9999'));
+      const top=sorted.slice(0,5);
+      const approvalQueue=open.filter(t=>t.approval_required);
+      const unowned=open.filter(t=>!t.assigned_to);
+      const missingDates=open.filter(t=>!t.due_date);
+      const completedRecent=done.filter(t=>t.completed_at&&Date.parse(t.completed_at)>=Date.now()-7*24*60*60*1000);
+      lines=[
+        'BOSS BOT — OWNER DECISION & OPERATIONS BRIEF',
+        `Prepared: ${new Date().toISOString().slice(0,10)}`,
+        '',
+        '1. BUSINESS SNAPSHOT',
+        `Open: ${open.length} | Completed: ${done.length} | Overdue: ${overdue.length}`,
+        `Completed in last 7 days (with saved timestamp): ${completedRecent.length}`,
+        `Owner decisions pending: ${approvalQueue.length} | Unassigned: ${unowned.length} | Missing due dates: ${missingDates.length}`,
+        '',
+        '2. PRIORITY ACTION REGISTER',
+        ...(top.length?top.map((t,i)=>`${i+1}. ${t.title} | ${t.priority||'Normal'} | Owner: ${t.assigned_to||'Unassigned'} | Due: ${dueLabel(t)}${t.approval_required?' | OWNER DECISION REQUIRED':''}`):['No open work currently appears on the board.']),
+        '',
+        '3. OWNER DECISION QUEUE',
+        ...(approvalQueue.length?approvalQueue.map((t,i)=>`${i+1}. ${t.title} — review request and approve or decline before action`):['No open tasks are currently flagged for owner approval.']),
+        '',
+        '4. OPERATIONS GAPS',
+        ...(unowned.length?unowned.slice(0,8).map(t=>`• Assign an accountable owner: ${t.title}`):['• No unassigned open tasks found.']),
+        ...(missingDates.length?missingDates.slice(0,8).map(t=>`• Set a realistic due date: ${t.title}`):['• No open tasks are missing due dates.']),
+        '',
+        '5. RECOMMENDED OWNER SEQUENCE',
+        '• Resolve any overdue high-priority work.',
+        '• Review the owner decision queue before any gated action.',
+        '• Confirm owners and dates for the highest-impact open tasks.',
+        '• Re-run the briefing after task updates to measure progress.',
+        'BOUNDARIES: This is a saved read-only owner brief. It recommends decisions but does not approve requests, assign tasks, change records, send messages, spend money, or deploy.'
+      ];break;
     }
     case 'Tasky': {
       // Tasky reports on the entire board, not only tasks currently assigned to Tasky.
@@ -255,7 +285,32 @@ export default function BotTeam({tasks=[],logs=[],userId,onOpenTasks,onAddLog,on
       lines=['EMAIL DRAFT WORKSPACE','Use the draft builder below to prepare an editable message.','Safety: this workspace does not connect to Gmail and cannot send email. Every future send action must require your approval.'];break;
     }
     case 'Cheer Bot': {
-      lines=['WALL OF WINS',`Completed tasks: ${done.length} · Recorded celebrations: ${wins.length}`,'Recent wins:',...(wins.length?wins.slice(0,5).map(w=>String(w.text).replace(/^🏆\s*/,'')):['Your next completed task will add a celebration.']),'You are making progress one step at a time. Keep rising!'];break;
+      const recent=[...wins].slice(0,8);
+      const doneRecent=done.filter(t=>t.completed_at&&Date.parse(t.completed_at)>=Date.now()-7*24*60*60*1000);
+      const byCategory={};
+      done.forEach(t=>{const key=t.category||'General';byCategory[key]=(byCategory[key]||0)+1;});
+      const categories=Object.entries(byCategory).sort((a,b)=>b[1]-a[1]).slice(0,5);
+      lines=[
+        'CHEER BOT — PROGRESS & CELEBRATION BOARD',
+        `Prepared: ${new Date().toISOString().slice(0,10)}`,
+        '',
+        '1. PROGRESS SNAPSHOT',
+        `Completed tasks on board: ${done.length} | Completions with timestamps in last 7 days: ${doneRecent.length}`,
+        `Recorded celebration notes available: ${wins.length}`,
+        '',
+        '2. RECENT WALL OF WINS',
+        ...(recent.length?recent.map((w,i)=>`${i+1}. ${String(w.text).replace(/^🏆\\s*/,'')}`):['No celebration notes have been recorded yet.']),
+        '',
+        '3. AREAS OF PROGRESS',
+        ...(categories.length?categories.map(([category,count])=>`• ${category}: ${count} completed task(s)`):['No completed task categories are available yet.']),
+        '',
+        '4. NEXT MOMENTUM MOVES',
+        ...(open.length?open.slice(0,3).map(t=>`• A manageable next win: ${t.title}`):['• The open task board is clear — take a moment to recognize the progress.']),
+        '',
+        '5. ENCOURAGEMENT',
+        'Progress is built through honest, repeatable steps. Celebrate what is genuinely complete, ask for help where needed, and keep moving with purpose.',
+        'BOUNDARIES: Counts and celebrations come from saved task and daily-log records only. This board does not invent achievements, change task status, or send messages.'
+      ];break;
     }
     case 'Program Manager Bot': {
       // Coordinator scope is software/app delivery only. Boss Bot remains the
