@@ -147,3 +147,18 @@ test('Secretary Bot creates a daily office packet with verified completion and f
   assert.match(report, /without a saved completion timestamp/);
   assert.match(report, /does not change task records or send messages/);
 });
+
+
+test('Maily saves editable email drafts as owner-review work products and never sends them', async () => {
+  const component = await readFile(new URL('../src/components/BotTeam.jsx', import.meta.url), 'utf8');
+  const start = component.indexOf('const makeDraft=async()=>');
+  const end = component.indexOf('const copyDraft=', start);
+  assert.notEqual(start, -1, 'Maily draft creator exists');
+  assert.notEqual(end, -1, 'Maily draft creator ends before copy action');
+  const draft = component.slice(start, end);
+  assert.match(draft, /title:'Maily — Integrity Rising introduction email draft'/);
+  assert.match(draft, /status:'completed'/);
+  assert.match(draft, /result:body/);
+  assert.match(draft, /Nothing was sent/);
+  assert.match(draft, /bot_jobs/);
+});
