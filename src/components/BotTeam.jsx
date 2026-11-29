@@ -98,8 +98,30 @@ export default function BotTeam({tasks=[],logs=[],userId,onOpenTasks,onAddLog,on
       lines=['TASK BOARD CHECK',`Open tasks: ${open.length} · Unassigned: ${boardMissingOwner.length}`,`Open tasks without due dates: ${boardMissingDue.length}`,'Suggested work queue:',...(queue.length?queue.map((t,i)=>`${i+1}. ${t.title} — ${t.status} · ${t.priority||'normal'} · ${dueLabel(t)}`):['Nothing waiting in the queue.']),'TASK BREAKDOWN — FIRST THREE PRIORITIES:',...(breakdown.length?breakdown:['No open tasks to break down.']),'Next step: review the first breakdown, confirm the owner, and set a realistic due date.','This is a proposed plan only; Tasky has not edited the task board.'];break;
     }
     case 'Deadline Bot': {
-      const upcoming=open.filter(t=>t.due_date&&t.due_date>=today()).sort((a,b)=>a.due_date.localeCompare(b.due_date)).slice(0,5);
-      lines=['DEADLINE SCAN',`Overdue: ${overdue.length} · Upcoming dated tasks: ${upcoming.length} · Open tasks missing due dates: ${open.filter(t=>!t.due_date).length}`,'Scope: all open tasks on the Task Board.','Overdue:',...(overdue.length?overdue.map(t=>`${t.title} — due ${t.due_date}`):['None.']),'Coming up:',...(upcoming.length?upcoming.map(t=>`${t.title} — ${t.due_date}`):['No upcoming dated tasks.'])];break;
+      const dated=open.filter(t=>t.due_date).sort((a,b)=>a.due_date.localeCompare(b.due_date));
+      const overdueItems=dated.filter(t=>t.due_date<today());
+      const dueToday=dated.filter(t=>t.due_date===today());
+      const nextSeven=dated.filter(t=>t.due_date>today()&&t.due_date<=new Date(Date.now()+7*24*60*60*1000).toISOString().slice(0,10));
+      const later=dated.filter(t=>t.due_date>new Date(Date.now()+7*24*60*60*1000).toISOString().slice(0,10));
+      const missing=open.filter(t=>!t.due_date);
+      const format=t=>`${t.title} — due ${t.due_date} · ${t.priority||'normal'} priority · ${t.assigned_to||'No owner'}`;
+      lines=[
+        'DEADLINE BOT — PRIORITIZED DEADLINE AUDIT',
+        `Open tasks: ${open.length} · Overdue: ${overdueItems.length} · Due today: ${dueToday.length} · Due in 7 days: ${nextSeven.length} · Missing dates: ${missing.length}`,
+        'Scope: every open task on the Task Board. Date buckets use the current workspace date.',
+        'OVERDUE — OWNER ATTENTION:',
+        ...(overdueItems.length?overdueItems.map(format):['None.']),
+        'DUE TODAY:',
+        ...(dueToday.length?dueToday.map(format):['None.']),
+        'NEXT 7 DAYS:',
+        ...(nextSeven.length?nextSeven.map(format):['None.']),
+        'LATER DATED WORK:',
+        ...(later.length?later.slice(0,5).map(format):['None.']),
+        'MISSING DUE DATES — SET A REALISTIC DATE:',
+        ...(missing.length?missing.slice(0,8).map(t=>`${t.title} — ${t.priority||'normal'} priority · ${t.assigned_to||'No owner'}`):['None.']),
+        'RECOMMENDED NEXT STEP: resolve overdue high-priority items first, then confirm dates and owners for work due soon.',
+        'This is an audit and recommendation only. Deadline Bot has not changed task dates, owners, or statuses.'
+      ];break;
     }
     case 'Doc Bot': {
       const docs=tasks.filter(t=>includes(t,/document|media|file|drive|book|publish|workbook|pdf/i));
@@ -112,7 +134,32 @@ export default function BotTeam({tasks=[],logs=[],userId,onOpenTasks,onAddLog,on
     case 'Brainy': {
       const categories=[...new Set(tasks.map(t=>t.category||'General'))];
       const summary=categories.map(c=>`${c}: ${tasks.filter(t=>(t.category||'General')===c&&isOpen(t)).length} open`);
-      lines=['WORKSPACE ANALYSIS',`Total tasks: ${tasks.length} · Open: ${open.length} · Completed: ${done.length}`,`Open tasks missing an owner: ${open.filter(t=>!t.assigned_to).length} · Missing a due date: ${open.filter(t=>!t.due_date).length}`,'Scope: all open tasks on the Task Board.','Open work by project:',...(summary.length?summary:['No project categories yet.']),'Recommendation: resolve overdue and unassigned high-priority tasks before adding more projects.','This analysis uses only saved task-board data; it is not market or competitor research.'];break;
+      const priorityCounts=['high','medium','low'].map(level=>`${level}: ${open.filter(t=>String(t.priority||'').toLowerCase()===level).length}`);
+      const ownerNames=[...new Set(open.map(t=>t.assigned_to).filter(Boolean))];
+      const ownerLoad=ownerNames.map(owner=>({owner,count:open.filter(t=>t.assigned_to===owner).length})).sort((a,b)=>b.count-a.count);
+      const noOwner=open.filter(t=>!t.assigned_to);
+      const noDate=open.filter(t=>!t.due_date);
+      const highNoDate=open.filter(t=>String(t.priority||'').toLowerCase()==='high'&&!t.due_date);
+      const highNoOwner=open.filter(t=>String(t.priority||'').toLowerCase()==='high'&&!t.assigned_to);
+      const next=[...open].sort((a,b)=>priorityRank(a)-priorityRank(b)||(a.due_date||'9999').localeCompare(b.due_date||'9999')).slice(0,5);
+      lines=[
+        'BRAINY — BUSINESS WORKLOAD & PRIORITY ANALYSIS',
+        `Total tasks: ${tasks.length} · Open: ${open.length} · Completed: ${done.length} · Overdue: ${overdue.length}`,
+        `Priority mix — ${priorityCounts.join(' · ')}`,
+        `Open tasks missing an owner: ${noOwner.length} · Missing a due date: ${noDate.length}`,
+        `High-priority gaps: ${highNoOwner.length} without an owner · ${highNoDate.length} without a due date`,
+        'OPEN WORK BY PROJECT:',
+        ...(summary.length?summary:['No project categories yet.']),
+        'ASSIGNED WORKLOAD:',
+        ...(ownerLoad.length?ownerLoad.map(item=>`${item.owner}: ${item.count} open tasks`):['No open tasks are assigned.']),
+        'TOP PRIORITY QUEUE:',
+        ...(next.length?next.map((t,i)=>`${i+1}. ${t.title} — ${t.priority||'normal'} · ${t.assigned_to||'No owner'} · ${dueLabel(t)}`):['No open work.']),
+        'RECOMMENDED OWNER ACTIONS:',
+        ...(highNoOwner.length?[`• Assign an owner to high-priority work: ${highNoOwner.slice(0,3).map(t=>t.title).join('; ')}`]:['• No high-priority task is currently missing an owner.']),
+        ...(highNoDate.length?[`• Set realistic due dates for: ${highNoDate.slice(0,3).map(t=>t.title).join('; ')}`]:['• No high-priority task is currently missing a due date.']),
+        'Recommendation: clear urgent workload gaps before creating additional projects.',
+        'This analysis uses saved task-board data only. It does not infer staff capacity, change assignments, or edit task records.'
+      ];break;
     }
     case 'Maily': {
       lines=['EMAIL DRAFT WORKSPACE','Use the draft builder below to prepare an editable message.','Safety: this workspace does not connect to Gmail and cannot send email. Every future send action must require your approval.'];break;
