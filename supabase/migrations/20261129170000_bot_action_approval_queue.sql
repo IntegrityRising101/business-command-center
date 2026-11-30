@@ -13,6 +13,7 @@ as $function$
 declare
   v_task public.tasks%rowtype;
   v_job public.bot_jobs%rowtype;
+  v_existing_bot text;
 begin
   if p_user_id is null or p_task_id is null or p_bot_name is null or p_bot_name not in (
     'Boss Bot','Tasky','Deadline Bot','Doc Bot','Scout','Brainy','Maily',
@@ -29,13 +30,45 @@ begin
 
   if not found then raise exception 'Task not found in owner account'; end if;
   if v_task.status = 'Done' or v_task.assigned_to is not null then
-    raise exception 'Only unassigned, open tasks can be requested';
+    raise exception 'Only unassigned, open tasks can be requested'; 
   end if;
   if coalesce(v_task.approval_required, false)
      and (v_task.approval_status is distinct from 'approved'
        or v_task.owner_approved_by is distinct from p_user_id
        or v_task.owner_approved_at is null) then
     raise exception 'Task requires its existing owner approval before assignment can be requested';
+  end if;
+
+  -- The task row lock serializes concurrent requests. Reuse an existing pending
+  -- request on retries rather than creating duplicate approval cards.
+  select * into v_job
+    from public.bot_jobs
+   where user_id = p_user_id
+     and task_id = p_task_id
+     and job_kind = 'action'
+     and action_type = 'assign_task'
+     and approval_status = 'pending'
+     and status = 'needs_approval'
+   order by created_at desc
+   limit 1
+   for update;
+
+  if found then
+    v_existing_bot := v_job.input_payload->>'bot_name';
+    if v_existing_bot is distinct from p_bot_name then
+      raise exception 'This task already has a pending assignment request for another bot';
+    end if;
+
+    return jsonb_build_object(
+      'job_id', v_job.id,
+      'job_status', v_job.status,
+      'approval_status', v_job.approval_status,
+      'task_id', v_task.id,
+      'task_title', v_task.title,
+      'assigned_to', v_task.assigned_to,
+      'requested_bot', p_bot_name,
+      'reused_pending_request', true
+    );
   end if;
 
   insert into public.bot_jobs (
@@ -60,7 +93,8 @@ begin
     'task_id', v_task.id,
     'task_title', v_task.title,
     'assigned_to', v_task.assigned_to,
-    'requested_bot', p_bot_name
+    'requested_bot', p_bot_name,
+    'reused_pending_request', false
   );
 end;
 $function$;
