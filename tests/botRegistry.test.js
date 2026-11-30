@@ -32,3 +32,14 @@ test('only registered assistant workspaces are accepted', () => {
   assert.equal(isRegisteredBot('Doc Bot'), true);
   assert.equal(isRegisteredBot('Unknown Bot'), false);
 });
+
+test('every registered bot has a concrete specialist response contract', async () => {
+  const edge = await readFile(new URL('../supabase/functions/integrity-bot-chat/index.ts', import.meta.url), 'utf8');
+  assert.match(edge, /const responseContracts: Record<string, string>/);
+  for (const name of BOT_NAMES) {
+    assert.ok(edge.includes('"' + name + '":'), name + ' is missing a specialist response contract');
+  }
+  assert.match(edge, /Do not fabricate research or citations/);
+  assert.match(edge, /completion timestamp exists/);
+  assert.match(edge, /Never claim code changes or deployments occurred/);
+});
