@@ -22,6 +22,7 @@ const today=()=>new Date().toISOString().slice(0,10);
 const isOpen=t=>t.status!=='Done';
 const priorityRank=t=>({high:0,medium:1,low:2}[String(t.priority||'').toLowerCase()]??3);
 const dueLabel=t=>t.due_date||'No due date';
+const jobDuration=job=>{if(!job.started_at)return 'Not started';const end=job.completed_at?new Date(job.completed_at).getTime():Date.now();const seconds=Math.max(0,Math.floor((end-new Date(job.started_at).getTime())/1000));return seconds<60?`${seconds}s`:`${Math.floor(seconds/60)}m ${seconds%60}s`;};
 const includes=(t,re)=>re.test([t.title,t.category,t.notes].filter(Boolean).join(' '));
 
 export default function BotTeam({tasks=[],logs=[],userId,onOpenTasks,onAddLog,onApplyAssignments}){
@@ -35,7 +36,7 @@ export default function BotTeam({tasks=[],logs=[],userId,onOpenTasks,onAddLog,on
  const [voiceMessage,setVoiceMessage]=useState('');
  const [recentJobs,setRecentJobs]=useState([]);
  const [jobBusy,setJobBusy]=useState(false);
- useEffect(()=>{if(!userId)return;let active=true;supabase.from('bot_jobs').select('id,bot_name,title,status,result,error,created_at,completed_at').eq('user_id',userId).order('created_at',{ascending:false}).limit(12).then(({data,error})=>{if(active&&!error)setRecentJobs(data||[]);});return()=>{active=false;};},[userId]);
+ useEffect(()=>{if(!userId)return;let active=true;supabase.from('bot_jobs').select('id,bot_name,title,status,result,error,created_at,started_at,completed_at,worker_id,job_kind,action_type,output_payload').eq('user_id',userId).order('created_at',{ascending:false}).limit(12).then(({data,error})=>{if(active&&!error)setRecentJobs(data||[]);});return()=>{active=false;};},[userId]);
  useEffect(()=>()=>{if('speechSynthesis' in window)window.speechSynthesis.cancel();},[selectedBot]);
  const open=tasks.filter(isOpen);
  const done=tasks.filter(t=>t.status==='Done');
@@ -278,7 +279,7 @@ export default function BotTeam({tasks=[],logs=[],userId,onOpenTasks,onAddLog,on
    <p className="bot-workspace-description">{selectedBot.description}</p>
    <div className="bot-workspace-stats"><div><small>Related tasks</small><strong>{getAssigned(selectedBot).length}</strong></div><div><small>Open tasks</small><strong>{getAssigned(selectedBot).filter(isOpen).length}</strong></div><div><small>Completed</small><strong>{getAssigned(selectedBot).filter(t=>t.status==='Done').length}</strong></div></div>
    <h3>Responsibilities</h3><ul>{selectedBot.responsibilities.map(item=><li key={item}>{item}</li>)}</ul>
-   <div className="bot-job-history"><h3>Bot Job Center</h3><p>Saved execution records for your assistants. A completed status means this rule-based workspace review ran and its report was saved; it does not mean outside actions were taken.</p>{recentJobs.length?<div className="bot-assigned-list">{recentJobs.slice(0,6).map(job=><article key={job.id}><span><strong>{job.bot_name}</strong> — {job.title}</span><small>{job.status.replace('_',' ')} · {new Date(job.created_at).toLocaleString()}</small></article>)}</div>:<p className="bot-no-assignments">No saved bot jobs yet. Run a workspace test to create the first record.</p>}</div>
+   <div className="bot-job-history"><h3>Bot Job Center</h3><p>Execution records show the job type, worker, start and finish times, elapsed time, and saved result. Workspace-review jobs are reports; action jobs record a server-side task-board change.</p>{recentJobs.length?<div className="bot-assigned-list">{recentJobs.slice(0,6).map(job=><article key={job.id}><span><strong>{job.bot_name}</strong> — {job.title}</span><small>{job.status.replace('_',' ')} · Created {new Date(job.created_at).toLocaleString()}</small><small>Worker: {job.worker_id||'Workspace review (browser)'} · Started: {job.started_at?new Date(job.started_at).toLocaleString():'Not started'}</small><small>Finished: {job.completed_at?new Date(job.completed_at).toLocaleString():'Not finished'} · Elapsed: {jobDuration(job)}</small>{job.result&&<small>Result: {job.result}</small>}{job.error&&<small>Issue: {job.error}</small>}</article>)}</div>:<p className="bot-no-assignments">No saved bot jobs yet. Run a workspace test to create the first record.</p>}</div>
    <BotChat userId={userId} bot={selectedBot} tasks={tasks} bots={bots}/>
    <h3>Current assignments</h3><p className="bot-assignment-label">{selectedBot.assignment}</p>
    {getAssigned(selectedBot).length?<div className="bot-assigned-list">{getAssigned(selectedBot).slice(0,6).map(task=><article key={task.id}><span>{task.title}</span><small>{task.status} · {task.priority||'normal'} priority</small></article>)}</div>:<p className="bot-no-assignments">No matching tasks yet. Run a workspace check to see general recommendations.</p>}
