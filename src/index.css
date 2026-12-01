@@ -295,3 +295,21 @@ button.master-plan-attention-row{width:100%;min-height:56px;background:none;bord
 button.master-plan-attention-row:active{background:#1d304b}
 .master-plan-attention-row .cat-pill{display:inline-block;border:1px solid #52617b;border-radius:20px;padding:2px 8px;margin-right:6px;color:#c7d0df;background:#223650}
 .master-plan-attention-row .row-arrow{color:#d18a61;font-size:16px}
+/* Structured task steps */
+.task-steps-editor{margin-top:16px;padding:14px;border:1px solid #40516a;border-radius:12px;background:#142238;display:grid;gap:11px}
+.task-steps-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+.task-steps-heading strong,.task-steps-heading small{display:block}
+.task-steps-heading strong{color:#e8edf5;font-size:13px}
+.task-steps-heading small{color:#aab6c9;font-size:11px;line-height:1.45;margin-top:4px}
+.task-steps-heading>span{flex-shrink:0;color:#e0b76e;font-size:11px;font-weight:800}
+.task-step-add{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px}
+.task-step-add input,.task-step-editor-row input,.task-step-editor-row select{min-width:0;box-sizing:border-box;border:1px solid #52617b;border-radius:8px;padding:9px;background:#0f1b2c;color:#e8edf5;font:inherit;font-size:12px}
+.task-step-add button{white-space:nowrap}
+.task-step-editor-row{display:grid;grid-template-columns:24px auto minmax(90px,1fr) minmax(110px,auto) 30px;align-items:center;gap:6px}
+.task-step-number{color:#e0b76e;font-size:11px;font-weight:800;text-align:center}
+.task-step-reorder{display:grid;gap:2px}
+.task-step-reorder button{padding:2px 5px;min-width:24px;font-size:10px;line-height:1.2}
+.task-step-reorder button:disabled{opacity:.25;cursor:not-allowed}
+.task-step-remove{padding:5px 7px;color:#f1b4a5;background:#39262a;border-color:#714b4b}
+.task-step-summary{margin:7px 0 0;color:#e0b76e;font-size:11px;font-weight:700}
+@media(max-width:560px){.task-step-add{grid-template-columns:1fr}.task-step-editor-row{grid-template-columns:20px auto minmax(0,1fr) 28px}.task-step-editor-row select{grid-column:3;grid-row:2}.task-step-editor-row .task-step-remove{grid-column:4;grid-row:1 / span 2}}
