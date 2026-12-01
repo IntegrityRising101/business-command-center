@@ -42,7 +42,7 @@ create or replace function public.validate_task_step_dependency()
 returns trigger
 language plpgsql
 set search_path = ''
-as $
+as $$
 declare
   dependency_task_id uuid;
   dependency_status text;
@@ -92,7 +92,7 @@ begin
 
   return new;
 end;
-$;
+$$;
 
 drop trigger if exists task_steps_validate_dependency on public.task_steps;
 create trigger task_steps_validate_dependency
@@ -105,7 +105,7 @@ create or replace function public.prevent_reopening_completed_prerequisite()
 returns trigger
 language plpgsql
 set search_path = ''
-as $
+as $$
 begin
   if old.status = 'Done'
      and new.status <> 'Done'
@@ -120,7 +120,7 @@ begin
   end if;
   return new;
 end;
-$;
+$$;
 
 drop trigger if exists task_steps_prevent_reopen_prerequisite on public.task_steps;
 create trigger task_steps_prevent_reopen_prerequisite
@@ -237,3 +237,69 @@ create trigger task_steps_prevent_open_step_on_done_task
   before insert or update of status, task_id on public.task_steps
   for each row
   execute function public.prevent_open_step_for_completed_task();
+
+-- Immutable activity history for task-step changes.
+create table if not exists public.task_step_activity (
+  id uuid primary key default gen_random_uuid(),
+  task_id uuid not null references public.tasks(id) on delete cascade,
+  step_id uuid,
+  actor_id uuid,
+  action text not null check (action in ('created', 'updated', 'deleted')),
+  old_values jsonb,
+  new_values jsonb,
+  created_at timestamptz not null default now()
+);
+create index if not exists task_step_activity_task_created_idx
+  on public.task_step_activity (task_id, created_at desc);
+alter table public.task_step_activity enable row level security;
+drop policy if exists "Users can view activity for their own task steps" on public.task_step_activity;
+create policy "Users can view activity for their own task steps"
+  on public.task_step_activity for select to authenticated
+  using (exists (
+    select 1 from public.tasks t
+    where t.id = task_step_activity.task_id
+      and t.user_id = (select auth.uid())
+  ));
+
+create or replace function public.log_task_step_activity()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  target_task_id uuid;
+  target_step_id uuid;
+  event_action text;
+  previous_values jsonb;
+  current_values jsonb;
+begin
+  if tg_op = 'DELETE' then
+    target_task_id := old.task_id;
+    target_step_id := old.id;
+    event_action := 'deleted';
+    previous_values := to_jsonb(old);
+  elsif tg_op = 'INSERT' then
+    target_task_id := new.task_id;
+    target_step_id := new.id;
+    event_action := 'created';
+    current_values := to_jsonb(new);
+  else
+    target_task_id := new.task_id;
+    target_step_id := new.id;
+    event_action := 'updated';
+    previous_values := to_jsonb(old);
+    current_values := to_jsonb(new);
+  end if;
+  insert into public.task_step_activity
+    (task_id, step_id, actor_id, action, old_values, new_values)
+  values
+    (target_task_id, target_step_id, auth.uid(), event_action, previous_values, current_values);
+  if tg_op = 'DELETE' then return old; end if;
+  return new;
+end;
+$$;
+drop trigger if exists task_steps_activity_audit on public.task_steps;
+create trigger task_steps_activity_audit
+  after insert or update or delete on public.task_steps
+  for each row execute function public.log_task_step_activity();
