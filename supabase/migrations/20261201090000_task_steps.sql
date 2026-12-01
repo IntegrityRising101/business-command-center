@@ -6,6 +6,11 @@ alter table public.tasks
 comment on column public.tasks.start_date is 'Optional planned start date for the task.';
 comment on column public.tasks.expected_outcome is 'Owner-defined outcome or definition of done for the task.';
 
+-- Add Blocked to the parent task workflow without changing existing task rows.
+alter table public.tasks drop constraint if exists tasks_status_check;
+alter table public.tasks add constraint tasks_status_check
+  check (status in ('Planned', 'In Progress', 'Blocked', 'Done'));
+
 -- Structured task steps for the Business Command Center.
 -- Existing task rows remain unchanged; steps are stored separately and cascade
 -- only when their parent task is intentionally deleted.
@@ -132,6 +137,7 @@ create index if not exists task_steps_task_order_idx
   on public.task_steps (task_id, sort_order, created_at);
 
 alter table public.task_steps enable row level security;
+grant select, insert, update, delete on public.task_steps to authenticated;
 
 drop policy if exists "Users can view steps for their own tasks" on public.task_steps;
 create policy "Users can view steps for their own tasks"
@@ -251,6 +257,7 @@ create table if not exists public.task_step_activity (
 create index if not exists task_step_activity_task_created_idx
   on public.task_step_activity (task_id, created_at desc);
 alter table public.task_step_activity enable row level security;
+grant select on public.task_step_activity to authenticated;
 drop policy if exists "Users can view activity for their own task steps" on public.task_step_activity;
 create policy "Users can view activity for their own task steps"
   on public.task_step_activity for select to authenticated
