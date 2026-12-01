@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react'
 import { supabase } from '../lib/supabase'
 
-const HEADERS = ['title','category','status','priority','start_date','due_date','expected_outcome','assigned_to','approval_required','notes']
+const HEADERS = ['title','category','status','priority','start_date','due_date','expected_outcome','assigned_to','approval_required','notes','steps']
+// Separate multiple task steps with a vertical bar (|) in the CSV steps column.
 const SAMPLE = [
-  ['Finish the project outline','Operations','Planned','high','','2026-12-10','Approved project outline is saved','', 'false','List the sections and confirm the scope'],
-  ['Review website copy','Website','In Progress','medium','2026-12-01','2026-12-08','All page copy reviewed','', 'true','Owner approval required before publishing'],
+  ['Test the new task import','Operations','Planned','high','','2026-12-10','Sample task and steps appear on the Task Board','', 'false','Testing only — safe to delete after verification','Download the template|Upload the CSV|Review the imported task steps'],
+  ['Prepare a sample project plan','Operations','Planned','medium','','2026-12-12','A short project plan is saved','', 'false','Second sample task for testing','Write the project outline|Review the outline'],
 ]
 
 function parseCSV(text) {
@@ -69,8 +70,17 @@ export default function TaskImportModal({tasks,userId,onClose,onImported}){
       return {user_id:userId,title:String(r.title).trim(),category:String(r.category||'Operations').trim(),status,priority:['high','medium','low'].includes(String(r.priority||'medium').trim().toLowerCase())?String(r.priority||'medium').trim().toLowerCase():'medium',start_date:r.start_date||null,due_date:r.due_date||null,expected_outcome:r.expected_outcome||null,assigned_to:r.assigned_to||null,approval_required:boolValue(r.approval_required),approval_status:boolValue(r.approval_required)?'pending':'not_required',notes:r.notes||'',completed_at:status==='Done'?new Date().toISOString():null}
     })
     const {data,error:dbError}=await supabase.from('tasks').insert(payload).select()
+    if(dbError){setBusy(false);setError('Import failed. No tasks were added. '+dbError.message);setMessage('');return}
+    const stepRows=[]
+    ;(data||[]).forEach((task,index)=>{
+      const titles=String(valid[index]?.steps||'').split('|').map(x=>x.trim()).filter(Boolean)
+      titles.forEach((title,sort_order)=>stepRows.push({id:crypto.randomUUID(),task_id:task.id,title,status:'Planned',sort_order,depends_on_step_id:null,updated_at:new Date().toISOString()}))
+    })
+    if(stepRows.length){
+      const {error:stepError}=await supabase.from('task_steps').insert(stepRows)
+      if(stepError){setBusy(false);setError('Tasks were imported, but their steps could not be saved: '+stepError.message+' The tasks are on your board; reopen them to add steps.');setMessage('');onImported(data||[]);return}
+    }
     setBusy(false)
-    if(dbError){setError('Import failed. No tasks were added. '+dbError.message);setMessage('');return}
     setMessage('')
     onImported(data||[])
   }
@@ -79,7 +89,7 @@ export default function TaskImportModal({tasks,userId,onClose,onImported}){
     <div className="email-notice"><strong>Start with the CSV template</strong><p>Download it, open it in Excel or Google Sheets, add your tasks, then save or download as CSV.</p><button type="button" onClick={downloadTemplate}>↓ Download task import template</button></div>
     <label className="task-import-file">Choose CSV file<input type="file" accept=".csv,text/csv" onChange={loadFile}/></label>
     {fileName&&<p className="muted">Selected file: {fileName}</p>}
-    <p className="muted">Required: title. Optional columns: category, status, priority, start_date, due_date, expected_outcome, assigned_to, approval_required, notes. Existing matching title + category pairs are skipped.</p>
+    <p className="muted">Required: title. Optional columns: category, status, priority, start_date, due_date, expected_outcome, assigned_to, approval_required, notes, steps. In the steps column, separate steps with |. Existing matching title + category pairs are skipped.</p>
     {error&&<p className="document-status" role="alert">{error}</p>}
     {message&&<p className="document-status" role="status">{message}</p>}
     {prepared.length>0&&<><div className="stats"><div><small>Rows found</small><strong>{prepared.length}</strong></div><div><small>Ready to import</small><strong>{valid.length}</strong></div><div><small>Skipped</small><strong>{prepared.length-valid.length}</strong></div></div><div className="task-import-preview"><table><thead><tr><th>Task</th><th>Project</th><th>Status</th><th>Import check</th></tr></thead><tbody>{prepared.slice(0,50).map(r=><tr key={r._line}><td>{r.title||'—'}</td><td>{r.category||'Operations'}</td><td>{statusValue(r.status)}</td><td>{r._issue||'Ready'}</td></tr>)}</tbody></table>{prepared.length>50&&<p className="muted">Showing first 50 rows. All valid rows will be imported.</p>}</div></>}
