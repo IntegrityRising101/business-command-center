@@ -206,9 +206,8 @@ $$;
 
 drop trigger if exists tasks_prevent_completion_with_open_steps on public.tasks;
 create trigger tasks_prevent_completion_with_open_steps
-  before update of status on public.tasks
+  before insert or update of status on public.tasks
   for each row
-  when (new.status is distinct from old.status)
   execute function public.prevent_task_completion_with_open_steps();
 
 -- Do not allow incomplete steps to be attached to a task already marked Done.
