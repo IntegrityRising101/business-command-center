@@ -59,6 +59,8 @@ create table if not exists public.bot_proposals (
   expires_at timestamptz not null,
   approved_by uuid references auth.users(id),
   approved_at timestamptz,
+  decided_by uuid references auth.users(id),
+  decided_at timestamptz,
   decision_reason text,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
@@ -87,7 +89,7 @@ create policy "Owners can view their bot proposals"
 
 create table if not exists public.bot_proposal_audit (
   id uuid primary key default gen_random_uuid(),
-  proposal_id uuid not null references public.bot_proposals(id) on delete cascade,
+  proposal_id uuid not null references public.bot_proposals(id) on delete restrict,
   user_id uuid not null references auth.users(id) on delete cascade,
   action text not null check (action in (
     'proposal_rejected', 'proposal_expired', 'proposal_stale_invalidated',
@@ -104,7 +106,7 @@ create index if not exists bot_proposal_audit_owner_created_idx
 alter table public.bot_proposal_audit enable row level security;
 revoke all on public.bot_proposal_audit from anon, authenticated;
 grant select on public.bot_proposal_audit to authenticated;
-grant all on public.bot_proposal_audit to service_role;
+revoke all on public.bot_proposal_audit from service_role;
 
 drop policy if exists "Owners can view their proposal audit"
   on public.bot_proposal_audit;
@@ -167,8 +169,8 @@ begin
   if p_decision = 'reject' then
     update public.bot_proposals
        set status = 'rejected',
-           approved_by = p_user_id,
-           approved_at = pg_catalog.now(),
+           decided_by = p_user_id,
+           decided_at = pg_catalog.now(),
            decision_reason = v_reason,
            updated_at = pg_catalog.now()
      where id = v_proposal.id;
@@ -304,6 +306,8 @@ begin
      set status = 'completed',
          approved_by = p_user_id,
          approved_at = pg_catalog.now(),
+         decided_by = p_user_id,
+         decided_at = pg_catalog.now(),
          decision_reason = v_reason,
          updated_at = pg_catalog.now()
    where id = v_proposal.id;
