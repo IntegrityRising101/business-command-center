@@ -28,6 +28,106 @@ alter table public.task_steps drop constraint if exists task_steps_status_check;
 alter table public.task_steps add constraint task_steps_status_check
   check (status in ('Planned', 'In Progress', 'Blocked', 'Done'));
 
+alter table public.task_steps
+  add column if not exists depends_on_step_id uuid
+  references public.task_steps(id) on delete set null;
+
+create index if not exists task_steps_dependency_idx
+  on public.task_steps (depends_on_step_id)
+  where depends_on_step_id is not null;
+
+-- Dependencies must point to another step in the same task, must not form a
+-- cycle, and must be complete before the dependent step can be completed.
+create or replace function public.validate_task_step_dependency()
+returns trigger
+language plpgsql
+set search_path = ''
+as $
+declare
+  dependency_task_id uuid;
+  dependency_status text;
+  creates_cycle boolean;
+begin
+  if new.depends_on_step_id is null then
+    return new;
+  end if;
+
+  if new.depends_on_step_id = new.id then
+    raise exception 'A task step cannot depend on itself.'
+      using errcode = '23514';
+  end if;
+
+  select s.task_id, s.status
+    into dependency_task_id, dependency_status
+  from public.task_steps s
+  where s.id = new.depends_on_step_id;
+
+  if dependency_task_id is null or dependency_task_id <> new.task_id then
+    raise exception 'A step dependency must belong to the same parent task.'
+      using errcode = '23514';
+  end if;
+
+  if new.status = 'Done' and dependency_status <> 'Done' then
+    raise exception 'Complete the prerequisite step before completing this step.'
+      using errcode = '23514';
+  end if;
+
+  with recursive dependency_chain(id, depends_on_step_id) as (
+    select s.id, s.depends_on_step_id
+    from public.task_steps s
+    where s.id = new.depends_on_step_id
+    union all
+    select s.id, s.depends_on_step_id
+    from public.task_steps s
+    join dependency_chain chain on s.id = chain.depends_on_step_id
+    where chain.depends_on_step_id is not null
+  )
+  select exists(select 1 from dependency_chain where id = new.id)
+    into creates_cycle;
+
+  if creates_cycle then
+    raise exception 'Task step dependencies cannot contain a cycle.'
+      using errcode = '23514';
+  end if;
+
+  return new;
+end;
+$;
+
+drop trigger if exists task_steps_validate_dependency on public.task_steps;
+create trigger task_steps_validate_dependency
+  before insert or update of task_id, status, depends_on_step_id
+  on public.task_steps
+  for each row
+  execute function public.validate_task_step_dependency();
+
+create or replace function public.prevent_reopening_completed_prerequisite()
+returns trigger
+language plpgsql
+set search_path = ''
+as $
+begin
+  if old.status = 'Done'
+     and new.status <> 'Done'
+     and exists (
+       select 1
+       from public.task_steps dependent
+       where dependent.depends_on_step_id = old.id
+         and dependent.status = 'Done'
+     ) then
+    raise exception 'A prerequisite cannot be reopened while a dependent step is Done.'
+      using errcode = '23514';
+  end if;
+  return new;
+end;
+$;
+
+drop trigger if exists task_steps_prevent_reopen_prerequisite on public.task_steps;
+create trigger task_steps_prevent_reopen_prerequisite
+  before update of status on public.task_steps
+  for each row
+  execute function public.prevent_reopening_completed_prerequisite();
+
 create index if not exists task_steps_task_order_idx
   on public.task_steps (task_id, sort_order, created_at);
 
