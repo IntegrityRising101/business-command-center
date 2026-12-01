@@ -98,3 +98,30 @@ create trigger tasks_prevent_completion_with_open_steps
   for each row
   when (new.status is distinct from old.status)
   execute function public.prevent_task_completion_with_open_steps();
+
+-- Do not allow incomplete steps to be attached to a task already marked Done.
+create or replace function public.prevent_open_step_for_completed_task()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if new.status <> 'Done'
+     and exists (
+       select 1
+       from public.tasks t
+       where t.id = new.task_id
+         and lower(coalesce(t.status, '')) in ('done', 'completed', 'complete')
+     ) then
+    raise exception 'A completed task cannot receive an incomplete step.'
+      using errcode = '23514';
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists task_steps_prevent_open_step_on_done_task on public.task_steps;
+create trigger task_steps_prevent_open_step_on_done_task
+  before insert or update of status, task_id on public.task_steps
+  for each row
+  execute function public.prevent_open_step_for_completed_task();
