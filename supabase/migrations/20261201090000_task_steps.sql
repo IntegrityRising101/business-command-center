@@ -246,7 +246,7 @@ create trigger task_steps_prevent_open_step_on_done_task
 -- Immutable activity history for task-step changes.
 create table if not exists public.task_step_activity (
   id uuid primary key default gen_random_uuid(),
-  task_id uuid not null references public.tasks(id) on delete cascade,
+  task_id uuid not null, -- Historical identifier; deliberately no cascading FK.
   step_id uuid,
   actor_id uuid,
   action text not null check (action in ('created', 'updated', 'deleted')),
