@@ -319,3 +319,10 @@ button.master-plan-attention-row:active{background:#1d304b}
 .task-step-meta input,.task-step-meta select{min-width:0;width:100%}
 .task-step-editor-row{grid-template-columns:24px auto minmax(0,1fr) 30px}
 @media(max-width:560px){.task-step-meta{grid-template-columns:1fr}.task-step-editor-row{grid-template-columns:20px auto minmax(0,1fr) 28px}.task-step-fields{grid-column:3}.task-step-editor-row .task-step-remove{grid-column:4;grid-row:1}}
+
+/* Clear owner/person/bot assignment panel */
+.task-assignment-box h3{margin:0;color:#e0b76e;font-size:13px;font-weight:800}
+.task-assignment-box label{display:grid;gap:6px;color:#c7d0df;font-size:12px;font-weight:700}
+.task-assignment-box input{box-sizing:border-box;width:100%;min-width:0;border:1px solid #52617b;border-radius:8px;padding:10px;background:#0f1b2c;color:#e8edf5;font:inherit;font-size:13px}
+.task-assignment-box input[readonly]{background:#1b2b40;color:#e0b76e;cursor:default}
+.task-assignment-box small{font-size:11px;line-height:1.5;font-weight:400}
