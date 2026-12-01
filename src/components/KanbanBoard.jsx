@@ -8,23 +8,25 @@ export default function KanbanBoard({
   onMove,
   onEdit,
 }) {
-  const query = search.trim().toLowerCase()
+  const query = (search ?? '').trim().toLowerCase()
 
-  const filteredTasks = tasks.filter((t) => {
+  const filteredTasks = tasks.filter((task) => {
     const matchesCategory =
-      categoryFilter === 'All' || t.category === categoryFilter
+      categoryFilter === 'All' || task.category === categoryFilter
     const matchesSearch =
       !query ||
-      t.title.toLowerCase().includes(query) ||
-      (t.tool && t.tool.toLowerCase().includes(query)) ||
-      (t.notes && t.notes.toLowerCase().includes(query))
+      task.title.toLowerCase().includes(query) ||
+      (task.tool && task.tool.toLowerCase().includes(query)) ||
+      (task.notes && task.notes.toLowerCase().includes(query))
+
     return matchesCategory && matchesSearch
   })
 
   return (
     <div className="grid min-w-[720px] grid-cols-3 gap-4">
       {statuses.map((status) => {
-        const columnTasks = filteredTasks.filter((t) => t.status === status)
+        const columnTasks = filteredTasks.filter((task) => task.status === status)
+
         return (
           <div
             key={status}
@@ -56,41 +58,6 @@ export default function KanbanBoard({
           </div>
         )
       })}
-    </div>
-  )
-}
-import Column from './Column'
-
-export default function KanbanBoard({
-  statuses,
-  tasks,
-  categoryFilter,
-  search,
-  onMove,
-  onEdit
-}) {
-  const filtered = tasks.filter((t) => {
-    const matchCategory =
-      categoryFilter === 'All' || t.category === categoryFilter
-    const q = search.toLowerCase()
-    const matchSearch =
-      !q ||
-      t.title.toLowerCase().includes(q) ||
-      (t.tool && t.tool.toLowerCase().includes(q))
-    return matchCategory && matchSearch
-  })
-
-  return (
-    <div className="flex gap-4">
-      {statuses.map((status) => (
-        <Column
-          key={status}
-          status={status}
-          tasks={filtered.filter((t) => t.status === status)}
-          onMove={onMove}
-          onEdit={onEdit}
-        />
-      ))}
     </div>
   )
 }
