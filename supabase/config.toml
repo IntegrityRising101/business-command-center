@@ -1,0 +1,10 @@
+project_id = "hdbmdhhfaeuszylarfkk"
+
+[functions.bot-action-request]
+verify_jwt = true
+
+[functions.create-workbook-draft]
+verify_jwt = true
+
+[functions.integrity-bot-chat]
+verify_jwt = false
