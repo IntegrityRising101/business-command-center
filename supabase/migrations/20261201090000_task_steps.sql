@@ -1,3 +1,11 @@
+-- Additional task-planning fields. Existing tasks remain intact.
+alter table public.tasks
+  add column if not exists start_date date,
+  add column if not exists expected_outcome text;
+
+comment on column public.tasks.start_date is 'Optional planned start date for the task.';
+comment on column public.tasks.expected_outcome is 'Owner-defined outcome or definition of done for the task.';
+
 -- Structured task steps for the Business Command Center.
 -- Existing task rows remain unchanged; steps are stored separately and cascade
 -- only when their parent task is intentionally deleted.
@@ -15,6 +23,10 @@ create table if not exists public.task_steps (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+
+alter table public.task_steps drop constraint if exists task_steps_status_check;
+alter table public.task_steps add constraint task_steps_status_check
+  check (status in ('Planned', 'In Progress', 'Blocked', 'Done'));
 
 create index if not exists task_steps_task_order_idx
   on public.task_steps (task_id, sort_order, created_at);
