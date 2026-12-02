@@ -146,11 +146,11 @@ select extensions.throws_ok(
 
 
 -- Proposal lifecycle fixtures exercise the owner gate and worker fencing.
-do $
+do $$
 begin
   perform public.initialize_bot_bridge_owner('10000000-0000-4000-8000-000000000001');
 end;
-$;
+$$;
 
 select extensions.ok(
   (select global_safe_mode from public.bridge_config where singleton=true),
@@ -169,14 +169,14 @@ create function pg_temp.issue87_snapshot(p_task_id uuid)
 returns jsonb
 language sql
 stable
-as $
+as $$
   select pg_catalog.jsonb_build_object(
     'id',t.id,'title',t.title,'status',t.status,
     'assigned_to',t.assigned_to,'approval_required',t.approval_required,
     'approval_status',t.approval_status,'owner_approved_by',t.owner_approved_by
   )
   from public.tasks t where t.id=p_task_id;
-$;
+$$;
 
 insert into public.tasks (id,user_id,title,category,status,priority,notes)
 values
@@ -256,11 +256,11 @@ select extensions.ok(
 );
 
 select extensions.throws_ok(
-  $select public.approve_and_queue_task_assignment_proposal(
+  $$select public.approve_and_queue_task_assignment_proposal(
       '10000000-0000-4000-8000-000000000001'::uuid,
       (select proposal_id from issue87_test_proposals where label='safe'),
       repeat('a',64),repeat('b',64)
-    )$,
+    )$$,
   'P0001',
   'Global Safe Mode is enabled',
   'Safe Mode blocks approval and job queueing'
@@ -272,11 +272,11 @@ select extensions.is(
   'Safe Mode leaves the proposal pending without creating a job'
 );
 
-do $
+do $$
 begin
   perform public.set_bot_bridge_safe_mode('10000000-0000-4000-8000-000000000001',false);
 end;
-$;
+$$;
 
 select extensions.ok(
   not (select global_safe_mode from public.bridge_config where singleton=true),
