@@ -136,6 +136,103 @@ revoke all on public.bot_proposal_audit from anon, authenticated;
 grant select on public.bot_proposal_audit to authenticated;
 revoke insert, update, delete on public.bot_jobs from anon, authenticated;
 
+-- Only proposal-linked jobs may enter either worker claim path. This closes
+-- the legacy queue shortcut while preserving workspace-review records.
+create or replace function public.claim_bot_job_by_id(
+  p_job_id uuid,
+  p_user_id uuid,
+  p_worker_id text
+)
+returns setof public.bot_jobs
+language plpgsql
+security definer
+set search_path = ''
+as $
+begin
+  if p_worker_id is distinct from 'integrity-bot-action-worker'
+     or p_job_id is null or p_user_id is null then
+    raise exception 'Invalid worker claim request';
+  end if;
+
+  return query
+  update public.bot_jobs as j
+     set status = 'working',
+         attempt_count = j.attempt_count + 1,
+         claimed_at = pg_catalog.now(),
+         lease_expires_at = pg_catalog.now() + interval '5 minutes',
+         worker_id = p_worker_id,
+         claim_token = pg_catalog.gen_random_uuid(),
+         started_at = coalesce(j.started_at, pg_catalog.now()),
+         updated_at = pg_catalog.now()
+   where j.id = p_job_id
+     and j.user_id = p_user_id
+     and j.job_kind = 'action'
+     and j.action_type = 'assign_task'
+     and j.proposal_id is not null
+     and exists (
+       select 1 from public.bot_proposals p
+        where p.id = j.proposal_id and p.user_id = j.user_id
+          and p.status = 'queued' and p.consumed_at is not null
+     )
+     and j.status = 'queued'
+     and j.approval_required = true
+     and j.approval_status = 'approved'
+     and j.attempt_count < j.max_attempts
+  returning j.*;
+end;
+$;
+revoke all on function public.claim_bot_job_by_id(uuid,uuid,text) from public, anon, authenticated;
+grant execute on function public.claim_bot_job_by_id(uuid,uuid,text) to service_role;
+
+create or replace function public.claim_next_bot_job(p_worker_id text)
+returns setof public.bot_jobs
+language plpgsql
+security definer
+set search_path = ''
+as $
+declare v_job_id uuid;
+begin
+  if p_worker_id is null or char_length(p_worker_id) < 1 or char_length(p_worker_id) > 120 then
+    raise exception 'Invalid worker identifier';
+  end if;
+
+  select j.id into v_job_id
+    from public.bot_jobs j
+   where j.job_kind = 'action'
+     and j.proposal_id is not null
+     and exists (
+       select 1 from public.bot_proposals p
+        where p.id = j.proposal_id and p.user_id = j.user_id
+          and p.status = 'queued' and p.consumed_at is not null
+     )
+     and j.status in ('queued','retry_wait')
+     and j.next_attempt_at <= pg_catalog.now()
+     and j.attempt_count < j.max_attempts
+     and (not j.approval_required or j.approval_status = 'approved')
+   order by case j.priority when 'high' then 0 when 'medium' then 1 else 2 end, j.created_at
+   limit 1
+   for update skip locked;
+
+  if v_job_id is null then return; end if;
+
+  return query
+  update public.bot_jobs j
+     set status='working', attempt_count=j.attempt_count + 1,
+         claimed_at=pg_catalog.now(), lease_expires_at=pg_catalog.now() + interval '5 minutes',
+         worker_id=p_worker_id, claim_token=pg_catalog.gen_random_uuid(),
+         started_at=coalesce(j.started_at,pg_catalog.now()), updated_at=pg_catalog.now()
+   where j.id=v_job_id
+  returning j.*;
+end;
+$;
+revoke all on function public.claim_next_bot_job(text) from public, anon, authenticated;
+grant execute on function public.claim_next_bot_job(text) to service_role;
+
+-- Remove the pre-proposal assignment RPCs. All Phase 1 assignments must now
+-- originate from a proposal, explicit owner approval, and proposal-linked job.
+drop function if exists public.request_bot_task_assignment(uuid,uuid,text);
+drop function if exists public.complete_bot_task_assignment(uuid,uuid,text);
+
 -- Enforce append-only audit history even for privileged SQL paths.
 create or replace function public.prevent_bot_proposal_audit_mutation()
 returns trigger
