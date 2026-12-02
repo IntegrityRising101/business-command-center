@@ -132,6 +132,8 @@ export default function BotChat({userId,bot,tasks=[],bots=[],onTaskAssigned}){
    if((decision==='approve'||decision==='resume')&&data?.assigned){setNotice('Approved and assigned successfully.');await onTaskAssigned?.();}
    else if((decision==='approve'||decision==='resume')&&data?.queued)setNotice(data?.note||'The job is queued or has an active lease. Wait until retry time, then try again.');
    else if((decision==='approve'||decision==='resume')&&data?.proposal?.code==='stale_invalidated')setNotice('This proposal became stale and was safely blocked. Create a new proposal if still needed.');
+   else if(decision==='resume')setNotice(data?.note||'The queued job was not resumed. Check its status before trying again.');
+   else if(decision==='approve')setNotice(data?.note||'Approval did not queue an assignment. No task was changed.');
    else setNotice('Proposal rejected. No assignment was made.');
    await refreshProposals();
   }catch(error){setNotice((decision==='approve'?'Approval did not complete: ':'Rejection did not complete: ')+(error?.message||'Please try again.'));await refreshProposals();}
