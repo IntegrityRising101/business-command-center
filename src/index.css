@@ -342,3 +342,9 @@ button.master-plan-attention-row:active{background:#1d304b}
 .bot-proposal-suggestion{display:block;border-color:rgba(190,150,55,.45)}
 .bot-proposal-suggestion button{margin-top:8px}
 @media(max-width:700px){.bot-proposal-compose{grid-template-columns:1fr}.bot-proposal-card{align-items:flex-start;flex-direction:column}.bot-proposal-card>div:last-child{width:100%}}
+
+
+.bot-safe-mode{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:12px 0;padding:12px 14px;border:1px solid rgba(190,150,55,.45);border-radius:12px;background:rgba(190,150,55,.08)}
+.bot-safe-mode>div{display:grid;gap:3px}
+.bot-safe-mode button{flex:0 0 auto}
+@media(max-width:600px){.bot-safe-mode{align-items:stretch;flex-direction:column}}
