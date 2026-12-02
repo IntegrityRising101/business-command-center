@@ -1,7 +1,7 @@
 begin;
 
 create extension if not exists pgtap with schema extensions;
-select extensions.plan(40);
+select extensions.plan(43);
 
 select extensions.ok(
   exists(select 1 from information_schema.columns where table_schema='public' and table_name='task_steps' and column_name='user_id'),
@@ -67,6 +67,14 @@ select extensions.ok(
 select extensions.ok(
   exists(select 1 from pg_catalog.pg_constraint where conname='bot_proposals_completed_evidence_check' and conrelid='public.bot_proposals'::regclass),
   'completed proposals require verified evidence fields'
+);
+select extensions.ok(
+  exists(select 1 from information_schema.columns where table_schema='public' and table_name='bot_proposals' and column_name='target_id' and is_nullable='YES'),
+  'proposal target reference is nullable so proposal history survives task deletion'
+);
+select extensions.ok(
+  exists(select 1 from pg_catalog.pg_constraint where conname='bot_proposals_target_id_fkey' and conrelid='public.bot_proposals'::regclass and confdeltype='n'),
+  'deleting a task sets proposal target_id to NULL instead of cascading proposal deletion'
 );
 select extensions.ok(
   to_regprocedure('public.request_bot_task_assignment(uuid,uuid,text)') is null,
@@ -191,7 +199,8 @@ values
  ('22000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000001','Safe Mode proposal fixture','Operations','Planned','medium','pgtap'),
  ('23000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000001','Stale assignment fixture','Operations','Planned','medium','pgtap'),
  ('24000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000001','Expired lease fixture','Operations','Planned','medium','pgtap'),
- ('25000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000001','Retry and happy path fixture','Operations','Planned','medium','pgtap');
+ ('25000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000001','Retry and happy path fixture','Operations','Planned','medium','pgtap'),
+ ('26000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000001','Deleted target fixture','Operations','Planned','medium','pgtap');
 
 insert into issue87_test_proposals(label,proposal_id)
 select 'reject',
@@ -238,8 +247,25 @@ select 'retry',
     repeat('a',64),repeat('b',64),'pgtap-retry-0001'
   )).id;
 
+insert into issue87_test_proposals(label,proposal_id)
+select 'deleted_target',
+  (public.create_task_assignment_proposal(
+    '10000000-0000-4000-8000-000000000001','Boss Bot',
+    '26000000-0000-4000-8000-000000000001','Tasky',
+    pg_temp.issue87_snapshot('26000000-0000-4000-8000-000000000001'),
+    repeat('a',64),repeat('b',64),'pgtap-deleted-target-0001'
+  )).id;
+
+delete from public.tasks where id='26000000-0000-4000-8000-000000000001';
 select extensions.ok(
-  (select count(*)=5 from public.bot_proposals p
+  (select status='pending' and target_id is null
+      and task_snapshot->>'id'='26000000-0000-4000-8000-000000000001'
+     from public.bot_proposals where id=(select proposal_id from issue87_test_proposals where label='deleted_target')),
+  'deleting a task preserves its proposal, snapshot, and pending state'
+);
+
+select extensions.ok(
+  (select count(*)=6 from public.bot_proposals p
     join issue87_test_proposals t on t.proposal_id=p.id
     where p.status='pending'),
   'proposal creation is allowed while Safe Mode is ON'
@@ -288,6 +314,23 @@ $$;
 select extensions.ok(
   not (select global_safe_mode from public.bridge_config where singleton=true),
   'the verified owner can turn Safe Mode OFF explicitly'
+);
+select extensions.is(
+  (public.approve_and_queue_task_assignment_proposal(
+    '10000000-0000-4000-8000-000000000001',
+    (select proposal_id from issue87_test_proposals where label='deleted_target'),
+    repeat('a',64),repeat('b',64)
+  )->>'code'),
+  'stale_invalidated',
+  'a proposal whose task was deleted cannot be approved or queued'
+);
+select extensions.ok(
+  (select status='stale_invalidated' and target_id is null
+     from public.bot_proposals where id=(select proposal_id from issue87_test_proposals where label='deleted_target'))
+  and exists(select 1 from public.bot_proposal_audit
+    where proposal_id=(select proposal_id from issue87_test_proposals where label='deleted_target')
+      and event_type='stale_invalidated' and details->>'reason'='target_missing'),
+  'deleted-target proposal remains auditable after safe invalidation'
 );
 
 update public.tasks
