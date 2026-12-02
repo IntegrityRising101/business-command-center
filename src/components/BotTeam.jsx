@@ -204,7 +204,7 @@ export default function BotTeam({tasks=[],logs=[],userId,onOpenTasks,onAddLog,on
   const sensitive=/(security|privacy|permission|auth|authentication|database|schema|billing|payment|spend|purchase|monetization|financial|finance|income|expense|fundrais|donation|grant|revenue|email|outreach|communication|send|publish|publishing|deployment|deploy|legal|policy|lulu)/i.test(text);
   if(task.approval_required||sensitive)return {task,bot:null,blocked:true,reason:task.approval_required?'Owner approval is already required.':'Sensitive or high-impact work stays with the owner for review.'};
   let suggestedBot='Tasky',reason='Routine coordination and follow-up work.';
-  if(/wellness app|software|github|supabase|code|bug|test|release|website|navigation|mobile app/.test(text)){suggestedBot='Program Manager Bot';reason='Software, app, website, or testing work fits development coordination.';}
+  if(/wellness app|software|github|supabase|code|bug|test|release|website|navigation|mobile app/.test(text)){suggestedBot='Tasky';reason='Software, app, website, or testing coordination fits Tasky.';}
   else if(/book|document|file|workbook|course catalog|academy|publishing workspace/.test(text)){suggestedBot='Doc Bot';reason='Document organization and course-material work fit Doc Bot.';}
   else if(/research|resource|prospect|competitor|funding|partner|opportunity/.test(text)){suggestedBot='Scout';reason='Research and opportunity discovery fit Scout.';}
   else if(/social|marketing|content calendar|campaign|merch|storefront/.test(text)){suggestedBot='Tasky';reason='Routine marketing and storefront coordination; publishing remains owner-reviewed.';}
