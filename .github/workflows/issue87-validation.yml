@@ -1,0 +1,74 @@
+name: Issue 87 Integration Validation
+
+on:
+  push:
+    branches:
+      - integration/issue-87-main-reconcile
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Check out integration branch
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install frontend dependencies
+        run: npm install
+
+      - name: Build Business Command Center
+        run: npm run build
+        env:
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+
+      - name: Set up Deno
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+
+      - name: Type-check proposal and chat Edge Functions
+        run: |
+          deno check supabase/functions/_shared/proposal-binding.ts
+          deno check supabase/functions/bot-action-request/index.ts
+          deno check supabase/functions/integrity-bot-chat/index.ts
+
+      - name: Set up Supabase CLI
+        uses: supabase/setup-cli@v1
+        with:
+          version: latest
+
+      - name: Check migration version uniqueness
+        shell: bash
+        run: |
+          duplicates=$(find supabase/migrations -maxdepth 1 -name '*.sql' -printf '%f\n' | sed -E 's/^([0-9]+)_.*/\1/' | sort | uniq -d)
+          if [ -n "$duplicates" ]; then
+            echo "Duplicate migration versions found:"
+            echo "$duplicates"
+            exit 1
+          fi
+
+      - name: Start isolated local Supabase stack
+        run: supabase start
+
+      - name: Reset database from all migrations
+        run: supabase db reset
+
+      - name: Run Issue 87 database security tests
+        run: supabase test db
+
+      - name: Stop isolated local Supabase stack
+        if: always()
+        run: supabase stop --no-backup
