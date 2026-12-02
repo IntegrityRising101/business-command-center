@@ -1,7 +1,7 @@
 begin;
 
 create extension if not exists pgtap with schema extensions;
-select extensions.plan(46);
+select extensions.plan(48);
 
 select extensions.ok(
   exists(select 1 from information_schema.columns where table_schema='public' and table_name='task_steps' and column_name='user_id'),
@@ -83,6 +83,14 @@ select extensions.ok(
 select extensions.ok(
   to_regprocedure('public.complete_bot_task_assignment(uuid,uuid,text)') is null,
   'legacy complete_bot_task_assignment RPC is removed'
+);
+select extensions.ok(
+  position('where bot_name=v_assignee and enabled' in pg_catalog.pg_get_functiondef('public.approve_and_queue_task_assignment_proposal(uuid,uuid,text,text)'::regprocedure)) > 0,
+  'owner approval rechecks that the proposed assignee is enabled'
+);
+select extensions.ok(
+  position('where bot_name=v_assignee and enabled' in pg_catalog.pg_get_functiondef('public.complete_proposal_task_assignment(uuid,uuid,text)'::regprocedure)) > 0,
+  'worker execution rechecks that the assigned bot is enabled'
 );
 select extensions.ok(
   to_regprocedure('public.claim_bot_job_by_id(uuid,uuid,text)') is not null,
