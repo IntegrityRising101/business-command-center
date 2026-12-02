@@ -164,7 +164,7 @@ returns setof public.bot_jobs
 language plpgsql
 security definer
 set search_path = ''
-as $
+as $$
 begin
   if p_worker_id is distinct from 'integrity-bot-action-worker'
      or p_job_id is null or p_user_id is null then
@@ -197,7 +197,7 @@ begin
      and j.attempt_count < j.max_attempts
   returning j.*;
 end;
-$;
+$$;
 revoke all on function public.claim_bot_job_by_id(uuid,uuid,text) from public, anon, authenticated;
 grant execute on function public.claim_bot_job_by_id(uuid,uuid,text) to service_role;
 
@@ -206,7 +206,7 @@ returns setof public.bot_jobs
 language plpgsql
 security definer
 set search_path = ''
-as $
+as $$
 declare v_job_id uuid;
 begin
   if p_worker_id is null or char_length(p_worker_id) < 1 or char_length(p_worker_id) > 120 then
@@ -241,7 +241,7 @@ begin
    where j.id=v_job_id
   returning j.*;
 end;
-$;
+$$;
 revoke all on function public.claim_next_bot_job(text) from public, anon, authenticated;
 grant execute on function public.claim_next_bot_job(text) to service_role;
 
