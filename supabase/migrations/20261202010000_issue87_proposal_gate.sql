@@ -547,7 +547,7 @@ begin
     'Execute proposal ' || v_proposal.id::text || ' created by ' || v_proposal.bot_name || '.',
     'queued','medium',true,'approved','action','assign_task',
     pg_catalog.jsonb_build_object('task_id',v_task.id,'bot_name',v_assignee,'proposal_id',v_proposal.id),
-    1,'proposal:' || v_proposal.id::text,v_proposal.id
+    3,'proposal:' || v_proposal.id::text,v_proposal.id
   ) returning * into v_job;
 
   update public.bot_proposals set status='queued',
