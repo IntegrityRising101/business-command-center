@@ -202,14 +202,14 @@ as $$
 $$;
 
 select extensions.throws_ok(
-  $select public.create_task_assignment_proposal(
+  $select$ public.create_task_assignment_proposal(
       '10000000-0000-4000-8000-000000000001'::uuid,
       'Boss Bot',
       '21000000-0000-4000-8000-000000000001'::uuid,
       'Deadline Bot',
       pg_temp.issue87_snapshot('21000000-0000-4000-8000-000000000001'),
       repeat('c',64),repeat('d',64),'pgtap-disabled-assignee-01'
-    )$,
+    )$select$,
   'P0001',
   'Assignee bot is not enabled',
   'disabled bots cannot be selected as task assignees'
