@@ -494,16 +494,6 @@ begin
     return pg_catalog.jsonb_build_object('ok',false,'code','expired','proposal_id',v_proposal.id);
   end if;
   if v_config.global_safe_mode then raise exception 'Global Safe Mode is enabled'; end if;
-  if p_recomputed_target_hash is distinct from v_proposal.target_version_hash
-     or p_recomputed_binding_hash is distinct from v_proposal.approval_binding_hash then
-    update public.bot_proposals set status='stale_invalidated', failure_code='binding_changed',
-      updated_at=pg_catalog.now() where id=v_proposal.id;
-    insert into public.bot_proposal_audit(user_id,proposal_id,event_type,actor_id,details)
-    values(p_user_id,v_proposal.id,'stale_invalidated',p_user_id,
-      '{"reason":"recomputed_hash_mismatch"}'::jsonb);
-    return pg_catalog.jsonb_build_object('ok',false,'code','stale_invalidated','proposal_id',v_proposal.id);
-  end if;
-
   select * into v_task from public.tasks
    where id=v_proposal.target_id and user_id=p_user_id for update;
   if not found then
@@ -511,6 +501,16 @@ begin
       updated_at=pg_catalog.now() where id=v_proposal.id;
     insert into public.bot_proposal_audit(user_id,proposal_id,event_type,actor_id,details)
     values(p_user_id,v_proposal.id,'stale_invalidated',p_user_id,'{"reason":"target_missing"}'::jsonb);
+    return pg_catalog.jsonb_build_object('ok',false,'code','stale_invalidated','proposal_id',v_proposal.id);
+  end if;
+
+  if p_recomputed_target_hash is distinct from v_proposal.target_version_hash
+     or p_recomputed_binding_hash is distinct from v_proposal.approval_binding_hash then
+    update public.bot_proposals set status='stale_invalidated', failure_code='binding_changed',
+      updated_at=pg_catalog.now() where id=v_proposal.id;
+    insert into public.bot_proposal_audit(user_id,proposal_id,event_type,actor_id,details)
+    values(p_user_id,v_proposal.id,'stale_invalidated',p_user_id,
+      '{"reason":"recomputed_hash_mismatch"}'::jsonb);
     return pg_catalog.jsonb_build_object('ok',false,'code','stale_invalidated','proposal_id',v_proposal.id);
   end if;
   v_snapshot := pg_catalog.jsonb_build_object(
