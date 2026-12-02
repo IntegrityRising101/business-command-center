@@ -14,6 +14,10 @@ permissions:
 
 jobs:
   validate:
+    if: |
+      (github.event_name == 'pull_request' && github.head_ref == 'integration/issue-87-main-reconcile') ||
+      (github.event_name == 'push' && github.ref_name == 'integration/issue-87-main-reconcile') ||
+      (github.event_name == 'workflow_dispatch' && github.ref_name == 'integration/issue-87-main-reconcile')
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
@@ -46,6 +50,7 @@ jobs:
           deno check supabase/functions/integrity-bot-chat/index.ts
 
       - name: Set up Supabase CLI
+        id: setup_supabase
         uses: supabase/setup-cli@v1
         with:
           version: latest
@@ -70,5 +75,5 @@ jobs:
         run: supabase test db
 
       - name: Stop isolated local Supabase stack
-        if: always()
+        if: always() && steps.setup_supabase.outcome == 'success'
         run: supabase stop --no-backup
