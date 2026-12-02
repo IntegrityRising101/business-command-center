@@ -55,7 +55,7 @@ create table if not exists public.bot_proposals (
   created_at timestamptz not null default pg_catalog.now(),
   updated_at timestamptz not null default pg_catalog.now(),
   check (jsonb_typeof(input_payload) = 'object'),
-  check (char_length(approval_binding_hash) = 32)
+  check (char_length(approval_binding_hash) = 64)
 );
 
 create index if not exists bot_proposals_owner_status_created_idx
@@ -109,20 +109,33 @@ grant select on public.bot_proposals to authenticated;
 revoke all on public.bot_proposal_audit from anon, authenticated;
 grant select on public.bot_proposal_audit to authenticated;
 
--- Hash binds the proposal to its exact action, bot, target, and payload.
--- The database recomputes it at approval and execution; clients cannot set it.
+-- SHA-256 binds the proposal to its exact action, bot, target, and payload.
+-- Support Supabase's common extensions schema and existing public-schema installs.
+create extension if not exists pgcrypto with schema extensions;
+
 create or replace function public.bot_proposal_binding(p_bot_name text, p_action_type text,
   p_target_type text, p_target_id uuid, p_input_payload jsonb)
 returns text
-language sql immutable
+language plpgsql immutable
 set search_path = ''
-as $$
-  select pg_catalog.md5(
+as $
+declare
+  v_payload bytea := pg_catalog.convert_to(
     coalesce(p_bot_name,'') || '|' || coalesce(p_action_type,'') || '|' ||
     coalesce(p_target_type,'') || '|' || coalesce(p_target_id::text,'') || '|' ||
-    coalesce(p_input_payload,'{}'::jsonb)::text
-  );
-$$;
+    coalesce(p_input_payload,'{}'::jsonb)::text, 'UTF8');
+  v_hash text;
+begin
+  if pg_catalog.to_regprocedure('extensions.digest(bytea,text)') is not null then
+    execute 'select pg_catalog.encode(extensions.digest($1, $2), ''hex'')' into v_hash using v_payload, 'sha256';
+  elsif pg_catalog.to_regprocedure('public.digest(bytea,text)') is not null then
+    execute 'select pg_catalog.encode(public.digest($1, $2), ''hex'')' into v_hash using v_payload, 'sha256';
+  else
+    raise exception 'pgcrypto SHA-256 function is unavailable';
+  end if;
+  return v_hash;
+end;
+$;
 revoke all on function public.bot_proposal_binding(text,text,text,uuid,jsonb) from public, anon, authenticated;
 
 create or replace function public.set_bot_bridge_safe_mode(p_enabled boolean)
