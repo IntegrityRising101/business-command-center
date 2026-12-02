@@ -171,6 +171,29 @@ begin
     raise exception 'Invalid worker claim request';
   end if;
 
+  -- A user-initiated resume can recover a queued job or an expired claim.
+  -- Exhausted attempts are terminally failed rather than left orphaned forever.
+  update public.bot_jobs
+     set status = 'failed', failure_code = 'max_attempts_exceeded',
+         error = 'Maximum proposal execution attempts reached',
+         completed_at = pg_catalog.now(), updated_at = pg_catalog.now()
+   where id = p_job_id and user_id = p_user_id
+     and proposal_id is not null
+     and (status = 'queued' or (status = 'working' and lease_expires_at <= pg_catalog.now()))
+     and attempt_count >= max_attempts;
+
+  if found then
+    update public.bot_proposals
+       set status = 'failed', failure_code = 'max_attempts_exceeded',
+           updated_at = pg_catalog.now()
+     where bot_job_id = p_job_id and status = 'queued';
+    insert into public.bot_proposal_audit(user_id, proposal_id, event_type, actor_id, details)
+    select j.user_id, j.proposal_id, 'failed', null,
+           pg_catalog.jsonb_build_object('failure_code','max_attempts_exceeded','job_id',j.id)
+      from public.bot_jobs j where j.id = p_job_id;
+    return;
+  end if;
+
   return query
   update public.bot_jobs as j
      set status = 'working',
@@ -191,7 +214,7 @@ begin
         where p.id = j.proposal_id and p.user_id = j.user_id
           and p.status = 'queued' and p.consumed_at is not null
      )
-     and j.status = 'queued'
+     and (j.status = 'queued' or (j.status = 'working' and j.lease_expires_at <= pg_catalog.now()))
      and j.approval_required = true
      and j.approval_status = 'approved'
      and j.attempt_count < j.max_attempts
