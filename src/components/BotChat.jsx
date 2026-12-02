@@ -17,6 +17,7 @@ export default function BotChat({userId,bot,tasks=[],bots=[],onTaskAssigned}){
  const [proposalTaskId,setProposalTaskId]=useState('');
  const [proposalAssignee,setProposalAssignee]=useState('Tasky');
  const [proposalBusy,setProposalBusy]=useState(false);
+ const [safeMode,setSafeMode]=useState(true);
  const [candidate,setCandidate]=useState('');
  const [recipient,setRecipient]=useState('Whole team');
  const activeBot=bot?.name||TEAM;
@@ -27,13 +28,14 @@ export default function BotChat({userId,bot,tasks=[],bots=[],onTaskAssigned}){
  const loadAll=async()=>{
   if(!userId)return;
   setNotice('Loading private conversations…');
-  const [c,m,p]=await Promise.all([
+  const [c,m,p,b]=await Promise.all([
    supabase.from('bot_conversations').select('*').eq('user_id',userId).order('updated_at',{ascending:false}),
    supabase.from('bot_memories').select('*').eq('user_id',userId).order('created_at',{ascending:false}),
-   supabase.from('bot_proposals').select('id,bot_name,action_type,target_id,input_payload,status,expires_at,created_at').eq('user_id',userId).order('created_at',{ascending:false}).limit(30)
+   supabase.from('bot_proposals').select('id,bot_name,action_type,target_id,input_payload,status,expires_at,created_at').eq('user_id',userId).order('created_at',{ascending:false}).limit(30),
+   supabase.from('bridge_config').select('global_safe_mode').eq('singleton',true).maybeSingle()
   ]);
-  if(c.error||m.error||p.error){setNotice('Chat or proposal tables are not ready yet. Check the latest database migrations, then refresh.');return;}
-  setConversations(c.data||[]);setMemories(m.data||[]);setProposals(p.data||[]);setNotice('Private workspace connected. Conversations and memory are owner-controlled.');
+  if(c.error||m.error||p.error||b.error){setNotice('Chat or proposal tables are not ready yet. Check the latest database migrations, then refresh.');return;}
+  setConversations(c.data||[]);setMemories(m.data||[]);setProposals(p.data||[]);setSafeMode(b.data?.global_safe_mode??true);setNotice('Private workspace connected. Conversations and memory are owner-controlled.');
  };
  useEffect(()=>{loadAll();},[userId]);
  useEffect(()=>{
@@ -110,6 +112,7 @@ export default function BotChat({userId,bot,tasks=[],bots=[],onTaskAssigned}){
   }catch(err){setNotice(userMessageSaved?'Your message is saved, but Gemini did not reply: '+(err.message||'Please try again.'):'Message was not saved: '+(err.message||'Please try again.'))}
   finally{setBusy(false)}
  };
+ const updateSafeMode=async(next)=>{if(proposalBusy)return;setProposalBusy(true);setNotice(next?'Turning Safe Mode ON…':'Turning Safe Mode OFF…');try{const {data,error}=await supabase.functions.invoke('bot-action-request',{body:{action:'safe_mode',enabled:next}});if(error||data?.error||typeof data?.global_safe_mode!=='boolean')throw new Error(data?.error||error?.message||'Safe Mode update was not confirmed.');setSafeMode(data.global_safe_mode);setNotice(data.global_safe_mode?'Safe Mode is ON. Proposals can be created, but execution is blocked.':'Safe Mode is OFF. Owner-approved proposals may now queue assignments.');}catch(error){setNotice('Safe Mode was not changed: '+(error?.message||'Please try again.'));}finally{setProposalBusy(false);}};
  const refreshProposals=async()=>{const {data,error}=await supabase.from('bot_proposals').select('id,bot_name,action_type,target_id,input_payload,status,expires_at,created_at').eq('user_id',userId).order('created_at',{ascending:false}).limit(30);if(!error)setProposals(data||[]);};
  const createProposal=async(taskId,assignee,proposer=(currentName==='Tasky'?'Tasky':'Boss Bot'))=>{
   if(!taskId||!assignee||proposalBusy)return;
@@ -168,6 +171,7 @@ export default function BotChat({userId,bot,tasks=[],bots=[],onTaskAssigned}){
    {!memories.length&&<p className="muted">No memory notes yet. You decide what gets saved.</p>}
   </div>:<div className="bot-chat-thread">
    <div className="bot-chat-security">🔒 Private to your signed-in account · AI connected through a secure server function · Owner approval required for saved memory and consequential actions.</div>
+   <div className="bot-safe-mode"><div><strong>Safe Mode: {safeMode?'ON':'OFF'}</strong><small>{safeMode?'Proposals may be drafted, but no assignment can execute.':'Approved proposals may queue assignments. Your approval is still required.'}</small></div><button type="button" disabled={proposalBusy} onClick={()=>updateSafeMode(!safeMode)}>{safeMode?'Turn Safe Mode OFF':'Turn Safe Mode ON'}</button></div>
    <section className="bot-proposal-center">
     <div><strong>Task assignment proposals</strong><small>Proposals never change a task until you approve them. Safe Mode can keep approved requests from executing.</small></div>
     <form className="bot-proposal-compose" onSubmit={e=>{e.preventDefault();createProposal(proposalTaskId,proposalAssignee);}}>
@@ -177,7 +181,7 @@ export default function BotChat({userId,bot,tasks=[],bots=[],onTaskAssigned}){
     </form>
     {proposalSuggestion&&<article className="bot-proposal-suggestion"><strong>{activeBot} suggested an assignment</strong><p>{tasks.find(t=>t.id===proposalSuggestion.task_id)?.title||'Task suggestion'} → {proposalSuggestion.assignee}</p><small>This is only a suggestion. Create a proposal for owner review.</small><button className="gold" disabled={proposalBusy||!tasks.some(t=>t.id===proposalSuggestion.task_id&&t.status!=='Done'&&!t.assigned_to)} onClick={()=>createProposal(proposalSuggestion.task_id,proposalSuggestion.assignee)}>Create owner-review proposal</button></article>}
     <div className="bot-proposal-list"><strong>Pending owner decisions ({proposals.filter(p=>p.status==='pending').length})</strong>
-     {proposals.filter(p=>p.status==='pending'||p.status==='queued').map(p=><article className="bot-proposal-card" key={p.id}><div><strong>{tasks.find(t=>t.id===p.target_id)?.title||'Task record'}</strong><p>{p.bot_name} proposes assigning to {p.input_payload?.assignee||'an unlisted bot'}</p><small>Expires {new Date(p.expires_at).toLocaleString()}</small></div><div>{p.status==='pending'?<><button className="gold" disabled={proposalBusy} onClick={()=>decideProposal(p,'approve')}>Approve &amp; Assign</button><button disabled={proposalBusy} onClick={()=>decideProposal(p,'reject')}>Reject</button></>:<button className="gold" disabled={proposalBusy} onClick={()=>decideProposal(p,'resume')}>Retry queued job</button>}</div></article>)}
+     {proposals.filter(p=>p.status==='pending'||p.status==='queued').map(p=><article className="bot-proposal-card" key={p.id}><div><strong>{tasks.find(t=>t.id===p.target_id)?.title||'Task record'}</strong><p>{p.bot_name} proposes assigning to {p.input_payload?.assignee||'an unlisted bot'}</p><small>Expires {new Date(p.expires_at).toLocaleString()}</small></div><div>{p.status==='pending'?<><button className="gold" disabled={proposalBusy||safeMode} onClick={()=>decideProposal(p,'approve')}>Approve &amp; Assign</button><button disabled={proposalBusy} onClick={()=>decideProposal(p,'reject')}>Reject</button></>:<button className="gold" disabled={proposalBusy} onClick={()=>decideProposal(p,'resume')}>Retry queued job</button>}</div></article>)}
      {!proposals.some(p=>p.status==='pending'||p.status==='queued')&&<p className="muted">No pending or queued task proposals.</p>}
     </div>
    </section>
