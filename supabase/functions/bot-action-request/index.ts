@@ -76,6 +76,13 @@ Deno.serve(async (req) => {
     return json({ error: "A valid JSON request is required." }, 400);
   }
 
+  const action = body.action;
+  if (action !== "propose" && action !== "approve" && action !== "reject") {
+    return json({
+      error: "Unsupported action. Use action='propose', action='approve', or action='reject'.",
+    }, 400);
+  }
+
   const admin = createClient(url, serviceKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
@@ -90,8 +97,6 @@ Deno.serve(async (req) => {
     return json({ error: "The execution bridge owner could not be verified." }, 403);
   }
 
-  const action = body.action;
-
   if (action === "propose") {
     const proposer = body.bot_name;
     const taskId = body.task_id;
@@ -103,7 +108,7 @@ Deno.serve(async (req) => {
     if (typeof proposer !== "string" || !PROPOSER_BOTS.has(proposer)) {
       return json({ error: "Only the Phase 1 enabled bots may propose task assignments." }, 400);
     }
-    if (typeof taskId !== "string" || !/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(taskId)) {
+    if (typeof taskId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(taskId)) {
       return json({ error: "Invalid task identifier." }, 400);
     }
     if (typeof assignee !== "string" || !CORE_BOTS.has(assignee)) {
@@ -169,7 +174,7 @@ Deno.serve(async (req) => {
 
   if (action === "reject") {
     const proposalId = body.proposal_id;
-    if (typeof proposalId !== "string" || !/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(proposalId)) {
+    if (typeof proposalId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(proposalId)) {
       return json({ error: "Invalid proposal identifier." }, 400);
     }
     const { data, error } = await admin.rpc("reject_task_assignment_proposal", {
@@ -186,7 +191,7 @@ Deno.serve(async (req) => {
 
   if (action === "approve") {
     const proposalId = body.proposal_id;
-    if (typeof proposalId !== "string" || !/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(proposalId)) {
+    if (typeof proposalId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(proposalId)) {
       return json({ error: "Invalid proposal identifier." }, 400);
     }
 
