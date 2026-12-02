@@ -382,7 +382,7 @@ begin
     max_attempts,idempotency_key,proposal_id
   ) values (
     p_user_id,v_task.id,v_assignee,
-    'Approved task assignment: ' || v_task.title,
+    pg_catalog.left('Approved task assignment: ' || v_task.title, 200),
     'Execute proposal ' || v_proposal.id::text || ' created by ' || v_proposal.bot_name || '.',
     'queued','medium',true,'approved','action','assign_task',
     pg_catalog.jsonb_build_object('task_id',v_task.id,'bot_name',v_assignee,'proposal_id',v_proposal.id),
@@ -465,26 +465,14 @@ declare
   v_assignee text;
   v_evidence jsonb;
 begin
-  if p_worker_id is distinct from 'integrity-bot-action-worker' then
-    return pg_catalog.jsonb_build_object('ok',false,'code','worker_unrecognized');
-  end if;
-
   select * into v_job from public.bot_jobs where id=p_job_id for update;
   if not found then
     return pg_catalog.jsonb_build_object('ok',false,'code','job_not_found');
   end if;
 
-  -- Required first fence after acquiring the row lock. Never mutate a newer claim.
+  -- Required first check after acquiring the row lock. Never mutate a newer claim.
   if v_job.claim_token is distinct from p_claim_token then
     return pg_catalog.jsonb_build_object('ok',false,'code','claim_mismatch');
-  end if;
-
-  if v_job.status is distinct from 'working'
-     or v_job.worker_id is distinct from p_worker_id
-     or v_job.job_kind is distinct from 'action'
-     or v_job.action_type is distinct from 'assign_task'
-     or v_job.proposal_id is null then
-    return pg_catalog.jsonb_build_object('ok',false,'code','job_state_invalid');
   end if;
 
   -- Matching token owns this row. An expired matching lease is now safe to fail.
@@ -500,6 +488,9 @@ begin
     return pg_catalog.jsonb_build_object('ok',false,'code','lease_expired');
   end if;
 
+  if p_worker_id is distinct from 'integrity-bot-action-worker' then
+    return pg_catalog.jsonb_build_object('ok',false,'code','worker_unrecognized');
+  end if;
   if v_job.status is distinct from 'working'
      or v_job.worker_id is distinct from p_worker_id
      or v_job.job_kind is distinct from 'action'
