@@ -609,8 +609,7 @@ begin
   if p_worker_id is distinct from 'integrity-bot-action-worker' then
     return pg_catalog.jsonb_build_object('ok',false,'code','worker_unrecognized');
   end if;
-  if v_job.status is distinct from 'working'
-     or v_job.worker_id is distinct from p_worker_id
+  if v_job.worker_id is distinct from p_worker_id
      or v_job.job_kind is distinct from 'action'
      or v_job.action_type is distinct from 'assign_task'
      or v_job.proposal_id is null then
