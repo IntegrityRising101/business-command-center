@@ -56,6 +56,9 @@ create table if not exists public.bot_proposals (
   expires_at timestamptz not null default (pg_catalog.now() + interval '24 hours'),
   approved_at timestamptz,
   approved_by uuid references auth.users(id),
+  rejected_at timestamptz,
+  rejected_by uuid references auth.users(id),
+  rejection_reason text,
   consumed_at timestamptz,
   bot_job_id uuid references public.bot_jobs(id) on delete set null,
   evidence jsonb,
@@ -74,7 +77,21 @@ create table if not exists public.bot_proposals (
     )),
   constraint bot_proposals_completed_evidence_check
     check (status <> 'completed' or (
-      evidence is not null and evidence <> '{}'::jsonb and evidence_verified_at is not null
+      evidence is not null
+      and evidence_verified_at is not null
+      and pg_catalog.jsonb_typeof(evidence->'type') = 'string'
+      and pg_catalog.length(pg_catalog.btrim(evidence->>'type')) > 0
+      and pg_catalog.jsonb_typeof(evidence->'ref_id') = 'string'
+      and pg_catalog.length(pg_catalog.btrim(evidence->>'ref_id')) > 0
+    )),
+  constraint chk_proposal_rejected_metadata
+    check (status is distinct from 'rejected' or (
+      rejected_by is not null
+      and rejected_at is not null
+      and approved_by is null
+      and approved_at is null
+      and consumed_at is null
+      and bot_job_id is null
     ))
 );
 
@@ -248,6 +265,14 @@ drop trigger if exists bot_proposal_audit_append_only on public.bot_proposal_aud
 create trigger bot_proposal_audit_append_only
 before update or delete on public.bot_proposal_audit
 for each row execute function public.prevent_bot_proposal_audit_mutation();
+
+-- Row-level triggers do not fire for TRUNCATE; block it separately.
+revoke truncate on public.bot_proposal_audit from public, anon, authenticated, service_role;
+drop trigger if exists trg_bot_proposal_audit_no_truncate on public.bot_proposal_audit;
+create trigger trg_bot_proposal_audit_no_truncate
+  before truncate on public.bot_proposal_audit
+  for each statement
+  execute function public.prevent_bot_proposal_audit_mutation();
 
 -- Owner initialization is service-role only. The Edge Function must first
 -- compare the caller JWT subject with BOT_BRIDGE_OWNER_ID.
@@ -546,8 +571,9 @@ begin
     values(p_user_id,v_proposal.id,'expired',p_user_id,'{"reason":"expired_before_rejection"}'::jsonb);
     return pg_catalog.jsonb_build_object('ok',false,'code','expired','proposal_id',v_proposal.id);
   end if;
-  update public.bot_proposals set status='rejected', approved_at=pg_catalog.now(),
-    approved_by=p_user_id, updated_at=pg_catalog.now()
+  update public.bot_proposals set status='rejected',
+    rejected_at=pg_catalog.now(), rejected_by=p_user_id,
+    rejection_reason='Rejected by owner', updated_at=pg_catalog.now()
    where id=v_proposal.id returning * into v_proposal;
   insert into public.bot_proposal_audit(user_id,proposal_id,event_type,actor_id)
   values(p_user_id,v_proposal.id,'rejected',p_user_id);
@@ -690,6 +716,7 @@ begin
   end if;
 
   v_evidence := pg_catalog.jsonb_build_object(
+    'type','task_assignment_verification','ref_id',v_job.id::text,
     'action','task.assign','task_id',v_task.id,'task_title',v_task.title,
     'assigned_to',v_task.assigned_to,'verified',true,
     'verified_at',pg_catalog.now(),'worker_id',p_worker_id,'job_id',v_job.id
