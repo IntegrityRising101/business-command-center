@@ -377,4 +377,4 @@ This is a low-traffic baseline; percentages can swing sharply with a small numbe
 - [ ] Complete authenticated Task Board and Bot Chat walkthroughs for proposal creation, approval, rejection, retry, Safe Mode, and audit history.
 - [ ] Keep PR #100 in draft until validation and owner release gates pass. Do not apply production migrations or deploy Edge Functions during this validation phase.
 
-**Current evidence:** PR #100 is open, draft, and unmerged. Latest inspected head SHA: `052b4dc29c7081d3ff10a39469f9dda23206fdef`. No workflow runs or commit statuses were returned. Production migration history remains unchanged by this work.
+**Current evidence:** PR #100 is open, draft, and unmerged. Latest inspected head SHA: `9b9abe6fc81944bcf43983c6ceb0b4610053f628`. No workflow runs or commit statuses were returned. Production migration history remains unchanged by this work.
