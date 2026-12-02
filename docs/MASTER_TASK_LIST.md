@@ -371,10 +371,10 @@ This is a low-traffic baseline; percentages can swing sharply with a small numbe
 - [x] Link the reliability system from the repository README.
 - [ ] Resolve CI registration: Issue #87 validation workflow exists on `integration/issue-87-main-reconcile` but is absent from default branch `main`.
 - [ ] Confirm GitHub Actions is enabled and authorized to run for this repository; no workflow runs or commit statuses were returned for PR #100's latest head commit.
-- [ ] Add the validation workflow to `main) through a reviewed change, accounting for the existing GitHub Pages deployment workflow that also runs on pushes to `main`.
+- [ ] Review draft PR #101 to register the validation workflow on `main`: https://github.com/IntegrityRising101/business-command-center/pull/101. Account for the existing GitHub Pages deployment workflow that also runs on pushes to `main`.
 - [ ] Run the frontend build, Deno checks, migration-version check, clean isolated Supabase reset, and database tests on the exact PR head SHA.
 - [ ] Verify all 45 declared Issue #87 pgTAP assertions actually execute and pass; declaration count is not a test result.
 - [ ] Complete authenticated Task Board and Bot Chat walkthroughs for proposal creation, approval, rejection, retry, Safe Mode, and audit history.
 - [ ] Keep PR #100 in draft until validation and owner release gates pass. Do not apply production migrations or deploy Edge Functions during this validation phase.
 
-**Current evidence:** PR #100 is open, draft, and unmerged. Latest inspected head SHA: `957b9a03b4adb5529c4d0b4b9c715e14177660eb`. No workflow runs or commit statuses were returned. Production migration history remains unchanged by this work.
+**Current evidence:** PR #100 is open, draft, and unmerged. Latest inspected head SHA: `052b4dc29c7081d3ff10a39469f9dda23206fdef`. No workflow runs or commit statuses were returned. Production migration history remains unchanged by this work.
