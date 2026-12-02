@@ -1,6 +1,6 @@
 # Integrity Rising — Master Business Task List
 
-Last updated: November 24, 2026
+Last updated: December 2, 2026
 
 This is the central owner-facing task list for Integrity Rising. Keep completed accomplishments separate from open work. Update this file when work is started, tested, completed, or blocked. Do not mark a task complete based only on a code change: verify the relevant live behavior or automated check.
 
@@ -361,3 +361,20 @@ This is a low-traffic baseline; percentages can swing sharply with a small numbe
 - [ ] Add authorized analytics imports and weekly performance reporting.
 
 **Guardrails:** $0-first; no paid integrations or ads without explicit approval. All platforms begin Not Connected; publishing is disabled; every post requires owner approval. Sensitive DV/survivor, health, recovery, legal/financial, personal-data, crisis, and fundraising content requires fresh owner review. Replies and DMs remain drafts; no autonomous moderation, deletion, or commitments.
+
+
+## December 2, 2026 — Reliability & Organization System (P1 — In Progress)
+
+- [x] Add the central reliability and organization operating rules: `docs/operations/RELIABILITY_AND_ORGANIZATION_SYSTEM.md`.
+- [x] Add a structured GitHub bug-report template at `.github/ISSUE_TEMPLATE/bug_report.yml`.
+- [x] Add a pull-request checklist covering scope, approval, validation evidence, release safety, and closeout.
+- [x] Link the reliability system from the repository README.
+- [ ] Resolve CI registration: Issue #87 validation workflow exists on `integration/issue-87-main-reconcile` but is absent from default branch `main`.
+- [ ] Confirm GitHub Actions is enabled and authorized to run for this repository; no workflow runs or commit statuses were returned for PR #100's latest head commit.
+- [ ] Add the validation workflow to `main) through a reviewed change, accounting for the existing GitHub Pages deployment workflow that also runs on pushes to `main`.
+- [ ] Run the frontend build, Deno checks, migration-version check, clean isolated Supabase reset, and database tests on the exact PR head SHA.
+- [ ] Verify all 45 declared Issue #87 pgTAP assertions actually execute and pass; declaration count is not a test result.
+- [ ] Complete authenticated Task Board and Bot Chat walkthroughs for proposal creation, approval, rejection, retry, Safe Mode, and audit history.
+- [ ] Keep PR #100 in draft until validation and owner release gates pass. Do not apply production migrations or deploy Edge Functions during this validation phase.
+
+**Current evidence:** PR #100 is open, draft, and unmerged. Latest inspected head SHA: `957b9a03b4adb5529c4d0b4b9c715e14177660eb`. No workflow runs or commit statuses were returned. Production migration history remains unchanged by this work.
