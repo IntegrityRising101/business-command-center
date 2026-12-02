@@ -100,6 +100,17 @@ create table if not exists public.bot_proposals (
     )
 );
 
+-- Keep proposal history when its task is deleted. The immutable task_snapshot
+-- and append-only audit events remain available; approval/worker paths treat
+-- a NULL target_id as a missing target and permanently invalidate the proposal.
+alter table public.bot_proposals
+  alter column target_id drop not null;
+alter table public.bot_proposals
+  drop constraint if exists bot_proposals_target_id_fkey;
+alter table public.bot_proposals
+  add constraint bot_proposals_target_id_fkey
+  foreign key (target_id) references public.tasks(id) on delete set null;
+
 create unique index if not exists bot_proposals_owner_idempotency_uidx
   on public.bot_proposals(user_id, idempotency_key);
 create index if not exists bot_proposals_owner_status_created_idx
