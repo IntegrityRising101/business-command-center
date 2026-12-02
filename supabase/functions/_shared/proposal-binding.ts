@@ -1,5 +1,5 @@
 // Shared, deterministic proposal binding helpers for Deno Edge Functions.
-// Keep this as the single source of truth for both proposal creation and approval.
+// Keep this as the single source of truth for proposal creation and approval.
 
 export type TaskAssignmentSnapshot = {
   id: string;
@@ -8,9 +8,7 @@ export type TaskAssignmentSnapshot = {
   assigned_to: string | null;
   approval_required: boolean;
   approval_status: string | null;
-  owner_approved_at: string | null;
   owner_approved_by: string | null;
-  updated_at: string | null;
 };
 
 export function canonicalJson(value: unknown): string {
@@ -41,9 +39,7 @@ export function taskAssignmentSnapshot(row: Record<string, unknown>): TaskAssign
     assigned_to: row.assigned_to == null ? null : String(row.assigned_to),
     approval_required: Boolean(row.approval_required),
     approval_status: row.approval_status == null ? null : String(row.approval_status),
-    owner_approved_at: row.owner_approved_at == null ? null : String(row.owner_approved_at),
     owner_approved_by: row.owner_approved_by == null ? null : String(row.owner_approved_by),
-    updated_at: row.updated_at == null ? null : String(row.updated_at),
   };
 }
 
