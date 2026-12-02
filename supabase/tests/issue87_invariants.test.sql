@@ -54,8 +54,15 @@ select extensions.ok(
   'service_role has no TRUNCATE privilege on proposal audit'
 );
 select extensions.ok(
-  exists(select 1 from pg_catalog.pg_constraint where conname='chk_proposal_rejected_metadata' and conrelid='public.bot_proposals'::regclass),
-  'rejected proposals have separate rejection metadata constraints'
+  exists(
+    select 1 from pg_catalog.pg_constraint
+     where conname='chk_proposal_rejected_metadata'
+       and conrelid='public.bot_proposals'::regclass
+       and pg_catalog.pg_get_constraintdef(oid) ilike '%rejected_by IS NULL%'
+       and pg_catalog.pg_get_constraintdef(oid) ilike '%rejected_at IS NULL%'
+       and pg_catalog.pg_get_constraintdef(oid) ilike '%rejection_reason IS NULL%'
+  ),
+  'rejection metadata is required only for rejected proposals and cleared otherwise'
 );
 select extensions.ok(
   exists(select 1 from pg_catalog.pg_constraint where conname='bot_proposals_completed_evidence_check' and conrelid='public.bot_proposals'::regclass),
