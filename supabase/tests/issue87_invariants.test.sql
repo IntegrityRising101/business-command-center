@@ -319,7 +319,7 @@ select extensions.is(
   (public.approve_and_queue_task_assignment_proposal(
     '10000000-0000-4000-8000-000000000001',
     (select proposal_id from issue87_test_proposals where label='deleted_target'),
-    repeat('a',64),repeat('b',64)
+    repeat('0',64),repeat('0',64)
   )->>'code'),
   'stale_invalidated',
   'a proposal whose task was deleted cannot be approved or queued'
