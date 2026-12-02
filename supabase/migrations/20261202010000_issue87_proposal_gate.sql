@@ -85,14 +85,19 @@ create table if not exists public.bot_proposals (
       and pg_catalog.length(pg_catalog.btrim(evidence->>'ref_id')) > 0
     )),
   constraint chk_proposal_rejected_metadata
-    check (status is distinct from 'rejected' or (
-      rejected_by is not null
-      and rejected_at is not null
-      and approved_by is null
-      and approved_at is null
-      and consumed_at is null
-      and bot_job_id is null
-    ))
+    check (
+      (status = 'rejected'
+        and rejected_by is not null
+        and rejected_at is not null
+        and approved_by is null
+        and approved_at is null
+        and consumed_at is null
+        and bot_job_id is null)
+      or (status <> 'rejected'
+        and rejected_by is null
+        and rejected_at is null
+        and rejection_reason is null)
+    )
 );
 
 create unique index if not exists bot_proposals_owner_idempotency_uidx
