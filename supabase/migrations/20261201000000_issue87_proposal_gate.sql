@@ -87,8 +87,8 @@ create index if not exists bot_proposals_expiry_idx
 
 create table if not exists public.bot_proposal_audit (
   id uuid primary key default gen_random_uuid(),
-  user_id uuid not null references auth.users(id) on delete cascade,
-  proposal_id uuid references public.bot_proposals(id) on delete set null,
+  user_id uuid not null,
+  proposal_id uuid,
   event_type text not null check (event_type in (
     'created','approved','rejected','queued','completed','failed',
     'expired','stale_invalidated','safe_mode_changed'
@@ -588,7 +588,12 @@ begin
     return pg_catalog.jsonb_build_object('ok',false,'code','claim_mismatch');
   end if;
 
-  -- Matching token owns this row. An expired matching lease is now safe to fail.
+  -- A completed/failed job is never reclassified as lease-expired by a replay.
+  if v_job.status is distinct from 'working' then
+    return pg_catalog.jsonb_build_object('ok',false,'code','job_not_working');
+  end if;
+
+  -- Matching token owns this active row. An expired matching lease is now safe to fail.
   -- Do this before any other state checks so the required lease branch is deterministic.
   if v_job.lease_expires_at is null or v_job.lease_expires_at <= pg_catalog.now() then
     update public.bot_jobs set status='failed', failure_code='lease_expired',
