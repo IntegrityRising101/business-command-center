@@ -426,6 +426,13 @@ begin
   if not found or v_proposal.status <> 'pending' then
     raise exception 'Proposal is not awaiting a decision';
   end if;
+  if v_proposal.expires_at <= pg_catalog.now() then
+    update public.bot_proposals set status='expired', failure_code='proposal_expired',
+      updated_at=pg_catalog.now() where id=v_proposal.id;
+    insert into public.bot_proposal_audit(user_id,proposal_id,event_type,actor_id,details)
+    values(p_user_id,v_proposal.id,'expired',p_user_id,'{"reason":"expired_before_rejection"}'::jsonb);
+    return pg_catalog.jsonb_build_object('ok',false,'code','expired','proposal_id',v_proposal.id);
+  end if;
   update public.bot_proposals set status='rejected', approved_at=pg_catalog.now(),
     approved_by=p_user_id, updated_at=pg_catalog.now()
    where id=v_proposal.id returning * into v_proposal;
@@ -480,6 +487,27 @@ begin
     return pg_catalog.jsonb_build_object('ok',false,'code','job_state_invalid');
   end if;
 
+  -- Matching token owns this row. An expired matching lease is now safe to fail.
+  -- Do this before any other state checks so the required lease branch is deterministic.
+  if v_job.lease_expires_at is null or v_job.lease_expires_at <= pg_catalog.now() then
+    update public.bot_jobs set status='failed', failure_code='lease_expired',
+      error='Worker lease expired before completion', completed_at=pg_catalog.now(), updated_at=pg_catalog.now()
+     where id=v_job.id and claim_token=p_claim_token;
+    update public.bot_proposals set status='failed', failure_code='lease_expired',
+      updated_at=pg_catalog.now() where id=v_job.proposal_id and status='queued';
+    insert into public.bot_proposal_audit(user_id,proposal_id,event_type,actor_id,details)
+    values(v_job.user_id,v_job.proposal_id,'failed',null,'{"failure_code":"lease_expired"}'::jsonb);
+    return pg_catalog.jsonb_build_object('ok',false,'code','lease_expired');
+  end if;
+
+  if v_job.status is distinct from 'working'
+     or v_job.worker_id is distinct from p_worker_id
+     or v_job.job_kind is distinct from 'action'
+     or v_job.action_type is distinct from 'assign_task'
+     or v_job.proposal_id is null then
+    return pg_catalog.jsonb_build_object('ok',false,'code','job_state_invalid');
+  end if;
+
   select * into v_proposal from public.bot_proposals
    where id=v_job.proposal_id and user_id=v_job.user_id for update;
   if not found then
@@ -489,22 +517,21 @@ begin
     return pg_catalog.jsonb_build_object('ok',false,'code','proposal_missing');
   end if;
 
-  if v_job.lease_expires_at is null or v_job.lease_expires_at <= pg_catalog.now() then
-    update public.bot_jobs set status='failed', failure_code='lease_expired',
-      error='Worker lease expired before completion', completed_at=pg_catalog.now(), updated_at=pg_catalog.now()
-     where id=v_job.id and claim_token=p_claim_token;
-    update public.bot_proposals set status='failed', failure_code='lease_expired',
-      updated_at=pg_catalog.now() where id=v_proposal.id and status='queued';
-    insert into public.bot_proposal_audit(user_id,proposal_id,event_type,actor_id,details)
-    values(v_job.user_id,v_proposal.id,'failed',null,'{"failure_code":"lease_expired"}'::jsonb);
-    return pg_catalog.jsonb_build_object('ok',false,'code','lease_expired');
-  end if;
-
   v_task_id := (v_job.input_payload->>'task_id')::uuid;
   v_assignee := v_job.input_payload->>'bot_name';
   select * into v_task from public.tasks
    where id=v_task_id and user_id=v_job.user_id for update;
-  if not found or v_task.assigned_to is not null or v_task.status='Done'
+  if not found then
+    update public.bot_jobs set status='failed', failure_code='stale_target',
+      error='Task target no longer exists', completed_at=pg_catalog.now(), updated_at=pg_catalog.now()
+     where id=v_job.id and claim_token=p_claim_token;
+    update public.bot_proposals set status='stale_invalidated', failure_code='stale_target',
+      updated_at=pg_catalog.now() where id=v_proposal.id and status='queued';
+    insert into public.bot_proposal_audit(user_id,proposal_id,event_type,actor_id,details)
+    values(v_job.user_id,v_proposal.id,'stale_invalidated',null,'{"failure_code":"stale_target","reason":"task_missing"}'::jsonb);
+    return pg_catalog.jsonb_build_object('ok',false,'code','stale_invalidated');
+  end if;
+  if v_task.assigned_to is not null or v_task.status='Done'
      or (coalesce(v_task.approval_required,false)
        and (v_task.approval_status is distinct from 'approved'
          or v_task.owner_approved_by is distinct from v_job.user_id
