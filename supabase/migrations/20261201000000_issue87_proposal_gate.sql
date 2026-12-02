@@ -66,7 +66,7 @@ create index if not exists bot_proposals_expiry_idx
 create table if not exists public.bot_proposal_audit (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users(id) on delete cascade,
-  proposal_id uuid not null references public.bot_proposals(id) on delete cascade,
+  proposal_id uuid null references public.bot_proposals(id) on delete cascade,
   event_type text not null check (event_type in (
     'created','approved','rejected','queued','completed','failed','expired','stale_invalidated','safe_mode_changed'
   )),
@@ -141,9 +141,8 @@ begin
         updated_at = excluded.updated_at, updated_by = excluded.updated_by
   returning * into v_row;
   insert into public.bot_proposal_audit(user_id, proposal_id, event_type, actor_id, details)
-  select auth.uid(), p.id, 'safe_mode_changed', auth.uid(),
-    pg_catalog.jsonb_build_object('global_safe_mode', p_enabled)
-  from public.bot_proposals p where p.user_id = auth.uid() and p.status in ('pending','approved');
+  values (auth.uid(), null, 'safe_mode_changed', auth.uid(),
+    pg_catalog.jsonb_build_object('global_safe_mode', p_enabled));
   return v_row;
 end;
 $$;
@@ -273,7 +272,7 @@ begin
     update public.bot_proposals set status='expired', updated_at=pg_catalog.now() where id=v_p.id;
     insert into public.bot_proposal_audit(user_id,proposal_id,event_type,details)
     values(p_user_id,v_p.id,'expired','{}'::jsonb);
-    raise exception 'Proposal has expired';
+    return pg_catalog.jsonb_build_object('queued',false,'status','expired','proposal_id',v_p.id);
   end if;
   select * into v_config from public.bridge_config where user_id=p_user_id;
   if not found or v_config.global_safe_mode then raise exception 'Global safe mode is enabled'; end if;
@@ -289,7 +288,7 @@ begin
     update public.bot_proposals set status='stale_invalidated', updated_at=pg_catalog.now() where id=v_p.id;
     insert into public.bot_proposal_audit(user_id,proposal_id,event_type)
     values(p_user_id,v_p.id,'stale_invalidated');
-    raise exception 'Proposal binding changed';
+    return pg_catalog.jsonb_build_object('queued',false,'status','stale_invalidated','proposal_id',v_p.id,'reason','binding_changed');
   end if;
   select * into v_task from public.tasks
    where id=v_p.target_id and user_id=p_user_id for update;
@@ -297,7 +296,7 @@ begin
     update public.bot_proposals set status='stale_invalidated', updated_at=pg_catalog.now() where id=v_p.id;
     insert into public.bot_proposal_audit(user_id,proposal_id,event_type)
     values(p_user_id,v_p.id,'stale_invalidated');
-    raise exception 'Task changed since proposal was submitted';
+    return pg_catalog.jsonb_build_object('queued',false,'status','stale_invalidated','proposal_id',v_p.id,'reason','task_changed');
   end if;
   if coalesce(v_task.approval_required,false) and
      (v_task.approval_status is distinct from 'approved'
