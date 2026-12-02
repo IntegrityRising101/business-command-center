@@ -126,9 +126,9 @@ export default function BotChat({userId,bot,tasks=[],bots=[],onTaskAssigned}){
   try{
    const {data,error}=await supabase.functions.invoke('bot-action-request',{body:{action:decision,proposal_id:proposal.id}});
    if(error||data?.error)throw new Error(data?.error||error?.message||'The request could not be completed.');
-   if(decision==='approve'&&data?.assigned){setNotice('Approved and assigned successfully.');await onTaskAssigned?.();}
-   else if(decision==='approve'&&data?.queued)setNotice('Approval saved. The job is queued and awaiting worker recovery; do not submit another proposal.');
-   else if(decision==='approve'&&data?.proposal?.code==='stale_invalidated')setNotice('This proposal became stale and was safely blocked. Create a new proposal if still needed.');
+   if((decision==='approve'||decision==='resume')&&data?.assigned){setNotice('Approved and assigned successfully.');await onTaskAssigned?.();}
+   else if((decision==='approve'||decision==='resume')&&data?.queued)setNotice(data?.note||'The job is queued or has an active lease. Wait until retry time, then try again.');
+   else if((decision==='approve'||decision==='resume')&&data?.proposal?.code==='stale_invalidated')setNotice('This proposal became stale and was safely blocked. Create a new proposal if still needed.');
    else setNotice('Proposal rejected. No assignment was made.');
    await refreshProposals();
   }catch(error){setNotice((decision==='approve'?'Approval did not complete: ':'Rejection did not complete: ')+(error?.message||'Please try again.'));await refreshProposals();}
@@ -177,8 +177,8 @@ export default function BotChat({userId,bot,tasks=[],bots=[],onTaskAssigned}){
     </form>
     {proposalSuggestion&&<article className="bot-proposal-suggestion"><strong>{activeBot} suggested an assignment</strong><p>{tasks.find(t=>t.id===proposalSuggestion.task_id)?.title||'Task suggestion'} → {proposalSuggestion.assignee}</p><small>This is only a suggestion. Create a proposal for owner review.</small><button className="gold" disabled={proposalBusy||!tasks.some(t=>t.id===proposalSuggestion.task_id&&t.status!=='Done'&&!t.assigned_to)} onClick={()=>createProposal(proposalSuggestion.task_id,proposalSuggestion.assignee)}>Create owner-review proposal</button></article>}
     <div className="bot-proposal-list"><strong>Pending owner decisions ({proposals.filter(p=>p.status==='pending').length})</strong>
-     {proposals.filter(p=>p.status==='pending').map(p=><article className="bot-proposal-card" key={p.id}><div><strong>{tasks.find(t=>t.id===p.target_id)?.title||'Task record'}</strong><p>{p.bot_name} proposes assigning to {p.input_payload?.assignee||'an unlisted bot'}</p><small>Expires {new Date(p.expires_at).toLocaleString()}</small></div><div><button className="gold" disabled={proposalBusy} onClick={()=>decideProposal(p,'approve')}>Approve &amp; Assign</button><button disabled={proposalBusy} onClick={()=>decideProposal(p,'reject')}>Reject</button></div></article>)}
-     {!proposals.some(p=>p.status==='pending')&&<p className="muted">No pending task proposals.</p>}
+     {proposals.filter(p=>p.status==='pending'||p.status==='queued').map(p=><article className="bot-proposal-card" key={p.id}><div><strong>{tasks.find(t=>t.id===p.target_id)?.title||'Task record'}</strong><p>{p.bot_name} proposes assigning to {p.input_payload?.assignee||'an unlisted bot'}</p><small>Expires {new Date(p.expires_at).toLocaleString()}</small></div><div>{p.status==='pending'?<><button className="gold" disabled={proposalBusy} onClick={()=>decideProposal(p,'approve')}>Approve &amp; Assign</button><button disabled={proposalBusy} onClick={()=>decideProposal(p,'reject')}>Reject</button></>:<button className="gold" disabled={proposalBusy} onClick={()=>decideProposal(p,'resume')}>Retry queued job</button>}</div></article>)}
+     {!proposals.some(p=>p.status==='pending'||p.status==='queued')&&<p className="muted">No pending or queued task proposals.</p>}
     </div>
    </section>
    {messages.map(m=><article className={'bot-chat-message '+(m.sender_type==='owner'?'owner':'bot')} key={m.id}><strong>{m.sender_name}</strong><p>{m.body}</p><small>{new Date(m.created_at).toLocaleString()}</small>{m.sender_type==='owner'&&<button onClick={()=>{setCandidate(m.body);setTab('memory')}}>Suggest as memory</button>}</article>)}
