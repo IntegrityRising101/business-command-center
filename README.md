@@ -19,7 +19,7 @@ These are separate product identities; do not merge their codebases, databases, 
 
 **Central task list:** [Integrity Rising Master Business Task List](docs/MASTER_TASK_LIST.md) — the owner-facing priorities and tasks across all three projects, with completed accomplishments separated from open work.
 
-**Detailed progress history:** [Project progress record](docs/PROJECT_PROGRESS.md).
+**Detailed progress history:** [Project progress record](docs/PROJECT_PROGRESS.md).\n\n**Reliability & organization system:** [Operating rules, repair workflow, approval gates, and release checklist](docs/operations/RELIABILITY_AND_ORGANIZATION_SYSTEM.md).
 
 **Public launch security & policy checklist (both products):** [Open the shared owner checklist](docs/PUBLIC_LAUNCH_SECURITY_POLICY_CHECKLIST.md).
 
