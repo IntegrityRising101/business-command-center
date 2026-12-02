@@ -1,7 +1,7 @@
 begin;
 
 create extension if not exists pgtap with schema extensions;
-select extensions.plan(48);
+select extensions.plan(50);
 
 select extensions.ok(
   exists(select 1 from information_schema.columns where table_schema='public' and table_name='task_steps' and column_name='user_id'),
@@ -40,6 +40,26 @@ select extensions.ok(
        and not tgisinternal
   ),
   'proposal audit blocks UPDATE and DELETE'
+);
+
+select extensions.ok(
+  exists(
+    select 1 from pg_catalog.pg_trigger
+     where tgrelid='public.bot_jobs'::regclass
+       and tgname='trg_bot_jobs_safe_mode_claim'
+       and not tgisinternal
+  ),
+  'Safe Mode database trigger guards action-job claims'
+);
+select extensions.ok(
+  exists(
+    select 1 from pg_catalog.pg_trigger
+     where tgrelid='public.tasks'::regclass
+       and tgname='trg_tasks_safe_mode_bot_assignment'
+       and not tgisinternal
+  )
+  and position('global_safe_mode' in pg_catalog.pg_get_functiondef('public.guard_bot_execution_safe_mode()'::regprocedure)) > 0,
+  'Safe Mode database trigger guards already-claimed task assignment completion'
 );
 select extensions.ok(
   not has_table_privilege('anon','public.bot_proposal_audit','TRUNCATE'),
