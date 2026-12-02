@@ -402,8 +402,10 @@ begin
   if not found or not v_registry.enabled or not ('task.assign' = any(v_registry.permitted_actions)) then
     raise exception 'Proposing bot is not enabled for task.assign';
   end if;
-  if not exists(select 1 from public.bot_registry where bot_name = p_assignee) then
-    raise exception 'Assignee is not a registered core bot';
+  select * into v_registry from public.bot_registry
+   where bot_name = p_assignee for share;
+  if not found or not v_registry.enabled then
+    raise exception 'Assignee bot is not enabled';
   end if;
 
   select * into v_task from public.tasks
