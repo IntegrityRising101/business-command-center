@@ -2,7 +2,7 @@ import {useEffect,useMemo,useState} from 'react';
 import {supabase} from '../lib/supabase';
 
 const TEAM='Team Inbox';
-export default function BotChat({userId,bot,tasks=[],bots=[]}){
+export default function BotChat({userId,bot,tasks=[],bots=[],onTaskAssigned}){
  const [tab,setTab]=useState('chat');
  const [conversations,setConversations]=useState([]);
  const [conversation,setConversation]=useState(null);
@@ -12,6 +12,11 @@ export default function BotChat({userId,bot,tasks=[],bots=[]}){
  const [remember,setRemember]=useState(false);
  const [busy,setBusy]=useState(false);
  const [notice,setNotice]=useState('Loading private conversations…');
+ const [proposals,setProposals]=useState([]);
+ const [proposalSuggestion,setProposalSuggestion]=useState(null);
+ const [proposalTaskId,setProposalTaskId]=useState('');
+ const [proposalAssignee,setProposalAssignee]=useState('Tasky');
+ const [proposalBusy,setProposalBusy]=useState(false);
  const [candidate,setCandidate]=useState('');
  const [recipient,setRecipient]=useState('Whole team');
  const activeBot=bot?.name||TEAM;
@@ -22,12 +27,13 @@ export default function BotChat({userId,bot,tasks=[],bots=[]}){
  const loadAll=async()=>{
   if(!userId)return;
   setNotice('Loading private conversations…');
-  const [c,m]=await Promise.all([
+  const [c,m,p]=await Promise.all([
    supabase.from('bot_conversations').select('*').eq('user_id',userId).order('updated_at',{ascending:false}),
-   supabase.from('bot_memories').select('*').eq('user_id',userId).order('created_at',{ascending:false})
+   supabase.from('bot_memories').select('*').eq('user_id',userId).order('created_at',{ascending:false}),
+   supabase.from('bot_proposals').select('id,bot_name,action_type,target_id,input_payload,status,expires_at,created_at').eq('user_id',userId).order('created_at',{ascending:false}).limit(30)
   ]);
-  if(c.error||m.error){setNotice('Chat tables are not ready yet. Apply the new Supabase migration in the repository, then refresh.');return;}
-  setConversations(c.data||[]);setMemories(m.data||[]);setNotice('Private workspace connected. Conversations and memory are owner-controlled.');
+  if(c.error||m.error||p.error){setNotice('Chat or proposal tables are not ready yet. Check the latest database migrations, then refresh.');return;}
+  setConversations(c.data||[]);setMemories(m.data||[]);setProposals(p.data||[]);setNotice('Private workspace connected. Conversations and memory are owner-controlled.');
  };
  useEffect(()=>{loadAll();},[userId]);
  useEffect(()=>{
@@ -93,6 +99,7 @@ export default function BotChat({userId,bot,tasks=[],bots=[]}){
    }
    if(geminiData?.error)throw new Error(geminiData.error);
    const response=String(geminiData?.reply||'').trim();
+   setProposalSuggestion(Array.isArray(geminiData?.proposal_suggestions)?(geminiData.proposal_suggestions[0]||null):null);
    if(!response)throw new Error('Gemini returned an empty response. Please try again.');
    const {data:botMessage,error:botError}=await supabase.from('bot_messages').insert({user_id:userId,conversation_id:thread.id,sender_type:'bot',sender_name:respondingBot===TEAM?'Gemini · Team Coordinator':'Gemini · '+respondingBot,body:response}).select().single();
    if(botError)throw botError;
@@ -102,6 +109,30 @@ export default function BotChat({userId,bot,tasks=[],bots=[]}){
    setRemember(false);setNotice('Gemini response received and saved to your private conversation.');
   }catch(err){setNotice(userMessageSaved?'Your message is saved, but Gemini did not reply: '+(err.message||'Please try again.'):'Message was not saved: '+(err.message||'Please try again.'))}
   finally{setBusy(false)}
+ };
+ const refreshProposals=async()=>{const {data,error}=await supabase.from('bot_proposals').select('id,bot_name,action_type,target_id,input_payload,status,expires_at,created_at').eq('user_id',userId).order('created_at',{ascending:false}).limit(30);if(!error)setProposals(data||[]);};
+ const createProposal=async(taskId,assignee,proposer=(currentName==='Tasky'?'Tasky':'Boss Bot'))=>{
+  if(!taskId||!assignee||proposalBusy)return;
+  setProposalBusy(true);setNotice('Creating an owner-review proposal…');
+  try{
+   const {data,error}=await supabase.functions.invoke('bot-action-request',{body:{action:'propose',bot_name:proposer,task_id:taskId,assignee,idempotency_key:crypto.randomUUID()}});
+   if(error||data?.error||!data?.proposal?.id)throw new Error(data?.error||error?.message||'The proposal could not be saved.');
+   setProposalSuggestion(null);await refreshProposals();setNotice('Proposal created. No task was assigned. Review it below and approve only when ready.');
+  }catch(error){setNotice('Proposal not created: '+(error?.message||'Please try again.'));}
+  finally{setProposalBusy(false);}
+ };
+ const decideProposal=async(proposal,decision)=>{
+  if(proposalBusy)return;setProposalBusy(true);setNotice(decision==='approve'?'Checking approval and execution safeguards…':'Rejecting proposal…');
+  try{
+   const {data,error}=await supabase.functions.invoke('bot-action-request',{body:{action:decision,proposal_id:proposal.id}});
+   if(error||data?.error)throw new Error(data?.error||error?.message||'The request could not be completed.');
+   if(decision==='approve'&&data?.assigned){setNotice('Approved and assigned successfully.');await onTaskAssigned?.();}
+   else if(decision==='approve'&&data?.queued)setNotice('Approval saved. The job is queued and awaiting worker recovery; do not submit another proposal.');
+   else if(decision==='approve'&&data?.proposal?.code==='stale_invalidated')setNotice('This proposal became stale and was safely blocked. Create a new proposal if still needed.');
+   else setNotice('Proposal rejected. No assignment was made.');
+   await refreshProposals();
+  }catch(error){setNotice((decision==='approve'?'Approval did not complete: ':'Rejection did not complete: ')+(error?.message||'Please try again.'));await refreshProposals();}
+  finally{setProposalBusy(false);}
  };
  const approve=async memory=>{
   const {data,error}=await supabase.from('bot_memories').update({status:'approved',approved_at:new Date().toISOString()}).eq('id',memory.id).eq('user_id',userId).eq('status','pending').select().single();
@@ -137,6 +168,19 @@ export default function BotChat({userId,bot,tasks=[],bots=[]}){
    {!memories.length&&<p className="muted">No memory notes yet. You decide what gets saved.</p>}
   </div>:<div className="bot-chat-thread">
    <div className="bot-chat-security">🔒 Private to your signed-in account · AI connected through a secure server function · Owner approval required for saved memory and consequential actions.</div>
+   <section className="bot-proposal-center">
+    <div><strong>Task assignment proposals</strong><small>Proposals never change a task until you approve them. Safe Mode can keep approved requests from executing.</small></div>
+    <form className="bot-proposal-compose" onSubmit={e=>{e.preventDefault();createProposal(proposalTaskId,proposalAssignee);}}>
+     <label>Unassigned task<select value={proposalTaskId} onChange={e=>setProposalTaskId(e.target.value)} required><option value="">Choose a task…</option>{tasks.filter(t=>t.status!=='Done'&&!t.assigned_to).map(t=><option key={t.id} value={t.id}>{t.title}</option>)}</select></label>
+     <label>Assign to<select value={proposalAssignee} onChange={e=>setProposalAssignee(e.target.value)}>{bots.filter(b=>['Boss Bot','Tasky','Deadline Bot','Doc Bot','Scout','Brainy','Maily','Cheer Bot'].includes(b.name)).map(b=><option key={b.name} value={b.name}>{b.name}</option>)}</select></label>
+     <button className="gold" type="submit" disabled={proposalBusy||!proposalTaskId}>{proposalBusy?'Working…':'Create proposal'}</button>
+    </form>
+    {proposalSuggestion&&<article className="bot-proposal-suggestion"><strong>{activeBot} suggested an assignment</strong><p>{tasks.find(t=>t.id===proposalSuggestion.task_id)?.title||'Task suggestion'} → {proposalSuggestion.assignee}</p><small>This is only a suggestion. Create a proposal for owner review.</small><button className="gold" disabled={proposalBusy||!tasks.some(t=>t.id===proposalSuggestion.task_id&&t.status!=='Done'&&!t.assigned_to)} onClick={()=>createProposal(proposalSuggestion.task_id,proposalSuggestion.assignee)}>Create owner-review proposal</button></article>}
+    <div className="bot-proposal-list"><strong>Pending owner decisions ({proposals.filter(p=>p.status==='pending').length})</strong>
+     {proposals.filter(p=>p.status==='pending').map(p=><article className="bot-proposal-card" key={p.id}><div><strong>{tasks.find(t=>t.id===p.target_id)?.title||'Task record'}</strong><p>{p.bot_name} proposes assigning to {p.input_payload?.assignee||'an unlisted bot'}</p><small>Expires {new Date(p.expires_at).toLocaleString()}</small></div><div><button className="gold" disabled={proposalBusy} onClick={()=>decideProposal(p,'approve')}>Approve &amp; Assign</button><button disabled={proposalBusy} onClick={()=>decideProposal(p,'reject')}>Reject</button></div></article>)}
+     {!proposals.some(p=>p.status==='pending')&&<p className="muted">No pending task proposals.</p>}
+    </div>
+   </section>
    {messages.map(m=><article className={'bot-chat-message '+(m.sender_type==='owner'?'owner':'bot')} key={m.id}><strong>{m.sender_name}</strong><p>{m.body}</p><small>{new Date(m.created_at).toLocaleString()}</small>{m.sender_type==='owner'&&<button onClick={()=>{setCandidate(m.body);setTab('memory')}}>Suggest as memory</button>}</article>)}
    {!messages.length&&<div className="bot-chat-empty"><span>💬</span><strong>Start a conversation with {currentName===TEAM?'the team':currentName}</strong><p>Ask a question, request help planning a task, or share feedback.</p></div>}
    <form onSubmit={send} className="bot-chat-compose"><label className="bot-chat-remember"><input type="checkbox" checked={remember} onChange={e=>setRemember(e.target.checked)}/> Also submit this message as a memory suggestion for owner approval</label><textarea rows="3" value={text} onChange={e=>setText(e.target.value)} placeholder={'Message '+(currentName===TEAM?'the team':currentName)+'…'}/><div><small>Messages are saved to your private workspace. Responses are generated by Gemini through a secure server function.</small><button className="gold" disabled={!text.trim()||busy}>{busy?'Sending…':'Send message'}</button></div></form>
