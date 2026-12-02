@@ -172,8 +172,9 @@ begin
   end if;
   if jsonb_typeof(v_payload) <> 'object' or
      (select count(*) from jsonb_object_keys(v_payload)) <> 1 or
-     not (v_payload ? 'assignee') or v_payload->>'assignee' is distinct from p_bot_name then
-    raise exception 'Assignment payload must identify the proposing bot as assignee';
+     not (v_payload ? 'assignee') or
+     not exists (select 1 from public.bot_registry a where a.bot_name = v_payload->>'assignee') then
+    raise exception 'Assignment payload must name a registered assignee bot';
   end if;
   select * into v_task from public.tasks
    where id = p_target_id and user_id = v_user for share;
@@ -313,7 +314,7 @@ begin
     p_user_id,v_task.id,v_p.bot_name,'Approved assignment: ' || v_task.title,
     'Execute the owner-approved task assignment proposal ' || v_p.id::text,
     'queued','medium',true,'approved','action','assign_task',
-    pg_catalog.jsonb_build_object('task_id',v_task.id,'bot_name',v_p.bot_name,'proposal_id',v_p.id),
+    pg_catalog.jsonb_build_object('task_id',v_task.id,'bot_name',v_p.input_payload->>'assignee','proposal_id',v_p.id),
     1,v_key
   ) returning * into v_job;
   update public.bot_proposals set status='queued', consumed_at=pg_catalog.now(),
