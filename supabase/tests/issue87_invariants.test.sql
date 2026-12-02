@@ -278,6 +278,11 @@ begin
 end;
 $;
 
+select extensions.ok(
+  not (select global_safe_mode from public.bridge_config where singleton=true),
+  'the verified owner can turn Safe Mode OFF explicitly'
+);
+
 update public.tasks
    set assigned_to='Christina (Owner)'
  where id='23000000-0000-4000-8000-000000000001';
