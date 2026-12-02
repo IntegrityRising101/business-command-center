@@ -103,7 +103,7 @@ Deno.serve(async (req) => {
     const assignee = body.assignee;
     const idempotencyKey = typeof body.idempotency_key === "string"
       ? body.idempotency_key
-      : crypto.randomUUID();
+      : "";
 
     if (typeof proposer !== "string" || !PROPOSER_BOTS.has(proposer)) {
       return json({ error: "Only the Phase 1 enabled bots may propose task assignments." }, 400);
