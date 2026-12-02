@@ -202,7 +202,7 @@ as $$
 $$;
 
 select extensions.throws_ok(
-  $select$ public.create_task_assignment_proposal(
+  $select$select public.create_task_assignment_proposal(
       '10000000-0000-4000-8000-000000000001'::uuid,
       'Boss Bot',
       '21000000-0000-4000-8000-000000000001'::uuid,
