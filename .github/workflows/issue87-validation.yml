@@ -56,6 +56,9 @@ jobs:
       - name: Reset database from all migrations
         run: supabase db reset
 
+      - name: Run Issue 87 database security tests
+        run: supabase test db
+
       - name: Stop isolated local Supabase stack
         if: always()
         run: supabase stop --no-backup
