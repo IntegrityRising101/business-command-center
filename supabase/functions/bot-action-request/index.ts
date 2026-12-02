@@ -79,7 +79,7 @@ Deno.serve(async (req) => {
   const action = body.action;
   if (action !== "propose" && action !== "approve" && action !== "reject" && action !== "resume" && action !== "safe_mode") {
     return json({
-      error: "Unsupported action. Use action='propose', action='approve', or action='reject'.",
+      error: "Unsupported action. Use propose, approve, reject, resume, or safe_mode.",
     }, 400);
   }
 
@@ -387,6 +387,6 @@ Deno.serve(async (req) => {
   }
 
   return json({
-    error: "Unsupported action. Use action='propose', action='approve', or action='reject'.",
+    error: "Unsupported action. Use propose, approve, reject, resume, or safe_mode.",
   }, 400);
 });
