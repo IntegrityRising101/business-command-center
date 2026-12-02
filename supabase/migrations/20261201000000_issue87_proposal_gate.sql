@@ -275,6 +275,12 @@ begin
   if not found then
     select * into v_proposal from public.bot_proposals
      where user_id=p_user_id and idempotency_key=p_idempotency_key;
+    if v_proposal.bot_name is distinct from p_bot_name
+       or v_proposal.target_id is distinct from p_target_id
+       or v_proposal.input_payload is distinct from pg_catalog.jsonb_build_object('assignee',p_assignee)
+       or v_proposal.approval_binding_hash is distinct from p_approval_binding_hash then
+      raise exception 'Idempotency key was already used for a different proposal';
+    end if;
     return v_proposal;
   end if;
 
