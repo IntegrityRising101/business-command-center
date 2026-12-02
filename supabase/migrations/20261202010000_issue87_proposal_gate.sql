@@ -541,8 +541,11 @@ begin
   end if;
 
   v_assignee := v_proposal.input_payload->>'assignee';
-  if v_assignee is null or not exists(select 1 from public.bot_registry where bot_name=v_assignee) then
-    raise exception 'Proposal assignee is not registered';
+  if v_assignee is null or not exists(
+    select 1 from public.bot_registry
+     where bot_name=v_assignee and enabled
+  ) then
+    raise exception 'Proposal assignee is not enabled';
   end if;
 
   update public.bot_proposals set status='approved', approved_at=pg_catalog.now(),
@@ -723,9 +726,12 @@ begin
     return pg_catalog.jsonb_build_object('ok',false,'code','stale_invalidated');
   end if;
 
-  if v_assignee is null or not exists(select 1 from public.bot_registry where bot_name=v_assignee) then
+  if v_assignee is null or not exists(
+    select 1 from public.bot_registry
+     where bot_name=v_assignee and enabled
+  ) then
     update public.bot_jobs set status='failed', failure_code='invalid_assignee',
-      error='Assignment target is not a registered bot', completed_at=pg_catalog.now(), updated_at=pg_catalog.now()
+      error='Assignment target is not an enabled bot', completed_at=pg_catalog.now(), updated_at=pg_catalog.now()
      where id=v_job.id and claim_token=p_claim_token;
     update public.bot_proposals set status='failed', failure_code='invalid_assignee',
       updated_at=pg_catalog.now() where id=v_proposal.id;
