@@ -77,7 +77,7 @@ Deno.serve(async (req) => {
   }
 
   const action = body.action;
-  if (action !== "propose" && action !== "approve" && action !== "reject" && action !== "resume") {
+  if (action !== "propose" && action !== "approve" && action !== "reject" && action !== "resume" && action !== "safe_mode") {
     return json({
       error: "Unsupported action. Use action='propose', action='approve', or action='reject'.",
     }, 400);
@@ -95,6 +95,22 @@ Deno.serve(async (req) => {
   if (initializeError) {
     console.error("Bridge owner initialization rejected:", initializeError.message);
     return json({ error: "The execution bridge owner could not be verified." }, 403);
+  }
+
+  if (action === "safe_mode") {
+    if (typeof body.enabled !== "boolean") {
+      return json({ error: "Set enabled to true or false." }, 400);
+    }
+    const { data, error } = await admin.rpc("set_bot_bridge_safe_mode", {
+      p_owner_user_id: userId,
+      p_enabled: body.enabled,
+    });
+    if (error) {
+      console.error("Safe Mode update failed:", error.message);
+      return json({ error: "Safe Mode could not be updated." }, 400);
+    }
+    const config = asRecord(data);
+    return json({ ok: true, global_safe_mode: config.global_safe_mode === true });
   }
 
   if (action === "propose") {
