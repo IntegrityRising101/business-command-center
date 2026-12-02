@@ -513,3 +513,7 @@ This record keeps the two related but separate products organized. The Business 
 - The existing `.github/workflows/deploy.yml` deploys GitHub Pages on pushes to `main`; therefore, registering the validation workflow on the default branch must be handled as a reviewed change with its deployment side effect understood.
 - PR #100 remains draft and unmerged. No production migrations, database changes, Edge Function deployments, or production publishing actions were performed.
 - **Next:** resolve Actions registration/availability, execute the complete isolated validation suite, verify the exact PR head, and only then consider the owner release decision.
+
+
+- Created draft PR #101 to register the Issue #87 validation workflow on the default branch: https://github.com/IntegrityRising101/business-command-center/pull/101. This is a one-file workflow-registration change; it remains unmerged pending owner review.
+- Confirmed PR #100 and PR #101 both remain draft and unmerged. GitHub returned no commit status checks for the inspected heads. No validation pass is claimed.
