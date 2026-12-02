@@ -502,3 +502,14 @@ This record keeps the two related but separate products organized. The Business 
 - Secretary Bot direction: warm, professional, customizable female-presenting administrative assistant; reports only verified completions with task/assignee/date/evidence and flags incomplete records.
 - Boss Bot remains the team manager; Secretary Bot handles administrative reporting. Their reports must remain clearly labeled and must not duplicate or overwrite each other.
 - **Not yet implemented:** Owner Office tab, Secretary Bot, automated daily/weekly Secretary reports, and report history. Tracked in issue #37.
+
+
+## December 2, 2026 — Reliability & Organization System started
+
+- Added `docs/operations/RELIABILITY_AND_ORGANIZATION_SYSTEM.md` to define the source of truth, task fields, issue triage, safe-repair limits, owner approval gates, PR lifecycle, release gates, status language, weekly maintenance, and owner report format.
+- Added a structured GitHub bug-report template and a pull-request checklist so new work arrives with project area, priority, reproduction steps, acceptance criteria, validation evidence, and approval status.
+- Linked the operating system from the repository README.
+- Diagnosed the Issue #87 CI registration blocker: `.github/workflows/issue87-validation.yml` is present on `integration/issue-87-main-reconcile` but absent from default branch `main`. GitHub has returned no workflow runs or commit statuses for the latest inspected PR head.
+- The existing `.github/workflows/deploy.yml` deploys GitHub Pages on pushes to `main`; therefore, registering the validation workflow on the default branch must be handled as a reviewed change with its deployment side effect understood.
+- PR #100 remains draft and unmerged. No production migrations, database changes, Edge Function deployments, or production publishing actions were performed.
+- **Next:** resolve Actions registration/availability, execute the complete isolated validation suite, verify the exact PR head, and only then consider the owner release decision.
