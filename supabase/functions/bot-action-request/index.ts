@@ -77,7 +77,7 @@ Deno.serve(async (req) => {
   }
 
   const action = body.action;
-  if (action !== "propose" && action !== "approve" && action !== "reject") {
+  if (action !== "propose" && action !== "approve" && action !== "reject" && action !== "resume") {
     return json({
       error: "Unsupported action. Use action='propose', action='approve', or action='reject'.",
     }, 400);
@@ -187,6 +187,72 @@ Deno.serve(async (req) => {
     }
     const result = asRecord(data);
     return json({ ok: result.ok === true, proposal: result });
+  }
+
+  if (action === "resume") {
+    const proposalId = body.proposal_id;
+    if (typeof proposalId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(proposalId)) {
+      return json({ error: "Invalid proposal identifier." }, 400);
+    }
+    const { data: proposal, error: proposalError } = await admin.from("bot_proposals")
+      .select("id,user_id,status,bot_job_id,consumed_at")
+      .eq("id", proposalId).eq("user_id", userId).maybeSingle();
+    if (proposalError) return json({ error: "The queued proposal could not be loaded." }, 500);
+    if (!proposal || proposal.status !== "queued" || !proposal.bot_job_id || !proposal.consumed_at) {
+      return json({ error: "This proposal has no recoverable queued job." }, 409);
+    }
+
+    const { data: claimedRows, error: claimError } = await admin.rpc("claim_bot_job_by_id", {
+      p_job_id: proposal.bot_job_id,
+      p_user_id: userId,
+      p_worker_id: WORKER_ID,
+    });
+    const claimed = Array.isArray(claimedRows) ? claimedRows[0] : null;
+    if (claimError || !claimed?.claim_token) {
+      const { data: job } = await admin.from("bot_jobs")
+        .select("status,lease_expires_at,attempt_count,max_attempts,failure_code")
+        .eq("id", proposal.bot_job_id).eq("user_id", userId).maybeSingle();
+      return json({
+        ok: false,
+        queued: job?.status === "queued" || job?.status === "working",
+        proposal_id: proposalId,
+        job_id: proposal.bot_job_id,
+        job_status: job?.status || "unknown",
+        retry_at: job?.lease_expires_at || null,
+        note: job?.failure_code === "max_attempts_exceeded"
+          ? "The job reached its retry limit and was marked failed."
+          : "The job is not claimable yet. If a worker lease is active, wait until it expires and retry.",
+      }, 202);
+    }
+
+    const { data: completionData, error: completionError } = await admin.rpc(
+      "complete_proposal_task_assignment",
+      {
+        p_job_id: proposal.bot_job_id,
+        p_claim_token: claimed.claim_token,
+        p_worker_id: WORKER_ID,
+      },
+    );
+    if (completionError) {
+      console.error("Resumed proposal completion failed:", completionError.message);
+      return json({
+        ok: false, queued: true, proposal_id: proposalId, job_id: proposal.bot_job_id,
+        note: "The job remains recoverable. Wait for the worker lease to expire, then retry.",
+      }, 202);
+    }
+    const completion = asRecord(completionData);
+    if (completion.ok !== true) {
+      const code = String(completion.code || "execution_not_confirmed");
+      return json({ ok: false, queued: code === "claim_mismatch", code, proposal_id: proposalId, result: completion },
+        code === "claim_mismatch" ? 202 : 409);
+    }
+    return json({
+      ok: true, assigned: true,
+      proposal: { id: proposalId, status: "completed" },
+      task: { id: completion.task_id, assigned_to: completion.assigned_to },
+      job: { id: completion.job_id, status: completion.job_status },
+      evidence: completion.evidence,
+    });
   }
 
   if (action === "approve") {
