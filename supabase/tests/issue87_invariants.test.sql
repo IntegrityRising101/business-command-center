@@ -1,7 +1,7 @@
 begin;
 
 create extension if not exists pgtap with schema extensions;
-select extensions.plan(45);
+select extensions.plan(46);
 
 select extensions.ok(
   exists(select 1 from information_schema.columns where table_schema='public' and table_name='task_steps' and column_name='user_id'),
@@ -192,6 +192,20 @@ as $$
   )
   from public.tasks t where t.id=p_task_id;
 $$;
+
+select extensions.throws_ok(
+  $select public.create_task_assignment_proposal(
+      '10000000-0000-4000-8000-000000000001'::uuid,
+      'Boss Bot',
+      '21000000-0000-4000-8000-000000000001'::uuid,
+      'Deadline Bot',
+      pg_temp.issue87_snapshot('21000000-0000-4000-8000-000000000001'),
+      repeat('c',64),repeat('d',64),'pgtap-disabled-assignee-01'
+    )$,
+  'P0001',
+  'Assignee bot is not enabled',
+  'disabled bots cannot be selected as task assignees'
+);
 
 insert into public.tasks (id,user_id,title,category,status,priority,notes)
 values
