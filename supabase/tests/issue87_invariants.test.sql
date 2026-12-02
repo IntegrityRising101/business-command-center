@@ -1,7 +1,7 @@
 begin;
 
 create extension if not exists pgtap with schema extensions;
-select extensions.plan(20);
+select extensions.plan(40);
 
 select extensions.ok(
   exists(select 1 from information_schema.columns where table_schema='public' and table_name='task_steps' and column_name='user_id'),
@@ -142,6 +142,290 @@ select extensions.throws_ok(
   'P0001',
   'bot_proposal_audit is append-only',
   'proposal audit TRUNCATE is rejected'
+);
+
+
+-- Proposal lifecycle fixtures exercise the owner gate and worker fencing.
+do $
+begin
+  perform public.initialize_bot_bridge_owner('10000000-0000-4000-8000-000000000001');
+end;
+$;
+
+select extensions.ok(
+  (select global_safe_mode from public.bridge_config where singleton=true),
+  'Safe Mode defaults ON for the initialized bridge'
+);
+
+create temporary table issue87_test_proposals (
+  label text primary key,
+  proposal_id uuid,
+  job_id uuid,
+  claim_token uuid,
+  retry_token uuid
+) on commit drop;
+
+create function pg_temp.issue87_snapshot(p_task_id uuid)
+returns jsonb
+language sql
+stable
+as $
+  select pg_catalog.jsonb_build_object(
+    'id',t.id,'title',t.title,'status',t.status,
+    'assigned_to',t.assigned_to,'approval_required',t.approval_required,
+    'approval_status',t.approval_status,'owner_approved_by',t.owner_approved_by
+  )
+  from public.tasks t where t.id=p_task_id;
+$;
+
+insert into public.tasks (id,user_id,title,category,status,priority,notes)
+values
+ ('21000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000001','Reject proposal fixture','Operations','Planned','medium','pgtap'),
+ ('22000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000001','Safe Mode proposal fixture','Operations','Planned','medium','pgtap'),
+ ('23000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000001','Stale assignment fixture','Operations','Planned','medium','pgtap'),
+ ('24000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000001','Expired lease fixture','Operations','Planned','medium','pgtap'),
+ ('25000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000001','Retry and happy path fixture','Operations','Planned','medium','pgtap');
+
+insert into issue87_test_proposals(label,proposal_id)
+select 'reject',
+  (public.create_task_assignment_proposal(
+    '10000000-0000-4000-8000-000000000001','Boss Bot',
+    '21000000-0000-4000-8000-000000000001','Tasky',
+    pg_temp.issue87_snapshot('21000000-0000-4000-8000-000000000001'),
+    repeat('a',64),repeat('b',64),'pgtap-reject-0001'
+  )).id;
+
+insert into issue87_test_proposals(label,proposal_id)
+select 'safe',
+  (public.create_task_assignment_proposal(
+    '10000000-0000-4000-8000-000000000001','Boss Bot',
+    '22000000-0000-4000-8000-000000000001','Tasky',
+    pg_temp.issue87_snapshot('22000000-0000-4000-8000-000000000001'),
+    repeat('a',64),repeat('b',64),'pgtap-safe-0001'
+  )).id;
+
+insert into issue87_test_proposals(label,proposal_id)
+select 'stale',
+  (public.create_task_assignment_proposal(
+    '10000000-0000-4000-8000-000000000001','Boss Bot',
+    '23000000-0000-4000-8000-000000000001','Tasky',
+    pg_temp.issue87_snapshot('23000000-0000-4000-8000-000000000001'),
+    repeat('a',64),repeat('b',64),'pgtap-stale-0001'
+  )).id;
+
+insert into issue87_test_proposals(label,proposal_id)
+select 'expired',
+  (public.create_task_assignment_proposal(
+    '10000000-0000-4000-8000-000000000001','Boss Bot',
+    '24000000-0000-4000-8000-000000000001','Tasky',
+    pg_temp.issue87_snapshot('24000000-0000-4000-8000-000000000001'),
+    repeat('a',64),repeat('b',64),'pgtap-expired-0001'
+  )).id;
+
+insert into issue87_test_proposals(label,proposal_id)
+select 'retry',
+  (public.create_task_assignment_proposal(
+    '10000000-0000-4000-8000-000000000001','Boss Bot',
+    '25000000-0000-4000-8000-000000000001','Tasky',
+    pg_temp.issue87_snapshot('25000000-0000-4000-8000-000000000001'),
+    repeat('a',64),repeat('b',64),'pgtap-retry-0001'
+  )).id;
+
+select extensions.ok(
+  (select count(*)=5 from public.bot_proposals p
+    join issue87_test_proposals t on t.proposal_id=p.id
+    where p.status='pending'),
+  'proposal creation is allowed while Safe Mode is ON'
+);
+
+select extensions.is(
+  (public.reject_task_assignment_proposal(
+    '10000000-0000-4000-8000-000000000001',
+    (select proposal_id from issue87_test_proposals where label='reject')
+  )->>'status'),
+  'rejected',
+  'owner rejection transitions a pending proposal to rejected'
+);
+select extensions.ok(
+  (select rejected_by='10000000-0000-4000-8000-000000000001'::uuid
+      and rejected_at is not null and approved_by is null and approved_at is null
+      and consumed_at is null and bot_job_id is null
+     from public.bot_proposals
+    where id=(select proposal_id from issue87_test_proposals where label='reject')),
+  'rejection fields are populated without contaminating approval metadata'
+);
+
+select extensions.throws_ok(
+  $select public.approve_and_queue_task_assignment_proposal(
+      '10000000-0000-4000-8000-000000000001'::uuid,
+      (select proposal_id from issue87_test_proposals where label='safe'),
+      repeat('a',64),repeat('b',64)
+    )$,
+  'P0001',
+  'Global Safe Mode is enabled',
+  'Safe Mode blocks approval and job queueing'
+);
+select extensions.is(
+  (select status from public.bot_proposals
+    where id=(select proposal_id from issue87_test_proposals where label='safe')),
+  'pending',
+  'Safe Mode leaves the proposal pending without creating a job'
+);
+
+do $
+begin
+  perform public.set_bot_bridge_safe_mode('10000000-0000-4000-8000-000000000001',false);
+end;
+$;
+
+update public.tasks
+   set assigned_to='Christina (Owner)'
+ where id='23000000-0000-4000-8000-000000000001';
+
+select extensions.is(
+  (public.approve_and_queue_task_assignment_proposal(
+    '10000000-0000-4000-8000-000000000001',
+    (select proposal_id from issue87_test_proposals where label='stale'),
+    repeat('a',64),repeat('b',64)
+  )->>'code'),
+  'stale_invalidated',
+  'a manual assignment change invalidates the stale proposal'
+);
+select extensions.is(
+  (select status from public.bot_proposals
+    where id=(select proposal_id from issue87_test_proposals where label='stale')),
+  'stale_invalidated',
+  'stale proposal is permanently invalidated'
+);
+
+update issue87_test_proposals
+   set job_id=(public.approve_and_queue_task_assignment_proposal(
+     '10000000-0000-4000-8000-000000000001',proposal_id,repeat('a',64),repeat('b',64)
+   )->>'job_id')::uuid
+ where label='expired';
+
+update issue87_test_proposals p
+   set claim_token=(
+     select j.claim_token
+       from public.claim_bot_job_by_id(p.job_id,'10000000-0000-4000-8000-000000000001','integrity-bot-action-worker') j
+      limit 1
+   )
+ where label='expired';
+
+select extensions.ok(
+  (select max_attempts=3 from public.bot_jobs
+    where id=(select job_id from issue87_test_proposals where label='expired')),
+  'approved proposal jobs have a bounded retry budget'
+);
+update public.bot_jobs
+   set lease_expires_at=pg_catalog.now()-interval '1 second'
+ where id=(select job_id from issue87_test_proposals where label='expired');
+select extensions.is(
+  (public.complete_proposal_task_assignment(
+    (select job_id from issue87_test_proposals where label='expired'),
+    (select claim_token from issue87_test_proposals where label='expired'),
+    'integrity-bot-action-worker'
+  )->>'code'),
+  'lease_expired',
+  'a matching expired worker lease is failed safely'
+);
+select extensions.ok(
+  (select j.status='failed' and p.status='failed'
+     from public.bot_jobs j
+     join public.bot_proposals p on p.id=j.proposal_id
+    where j.id=(select job_id from issue87_test_proposals where label='expired')),
+  'expired lease failure is recorded on both job and proposal'
+);
+select extensions.is(
+  (public.complete_proposal_task_assignment(
+    (select job_id from issue87_test_proposals where label='expired'),
+    (select claim_token from issue87_test_proposals where label='expired'),
+    'integrity-bot-action-worker'
+  )->>'code'),
+  'job_not_working',
+  'replaying an expired completion cannot revive a failed job'
+);
+
+update issue87_test_proposals
+   set job_id=(public.approve_and_queue_task_assignment_proposal(
+     '10000000-0000-4000-8000-000000000001',proposal_id,repeat('a',64),repeat('b',64)
+   )->>'job_id')::uuid
+ where label='retry';
+
+update issue87_test_proposals p
+   set claim_token=(
+     select j.claim_token
+       from public.claim_bot_job_by_id(p.job_id,'10000000-0000-4000-8000-000000000001','integrity-bot-action-worker') j
+      limit 1
+   )
+ where label='retry';
+
+update public.bot_jobs
+   set lease_expires_at=pg_catalog.now()-interval '1 second'
+ where id=(select job_id from issue87_test_proposals where label='retry');
+
+update issue87_test_proposals p
+   set retry_token=(
+     select j.claim_token
+       from public.claim_bot_job_by_id(p.job_id,'10000000-0000-4000-8000-000000000001','integrity-bot-action-worker') j
+      limit 1
+   )
+ where label='retry';
+
+select extensions.ok(
+  (select retry_token is not null and retry_token is distinct from claim_token
+     from issue87_test_proposals where label='retry'),
+  'an expired job can be reclaimed with a fresh fencing token'
+);
+select extensions.is(
+  (public.complete_proposal_task_assignment(
+    (select job_id from issue87_test_proposals where label='retry'),
+    (select claim_token from issue87_test_proposals where label='retry'),
+    'integrity-bot-action-worker'
+  )->>'code'),
+  'claim_mismatch',
+  'the old worker token cannot complete after a newer claim'
+);
+select extensions.ok(
+  (select j.status='working' and p.status='queued'
+     from public.bot_jobs j
+     join public.bot_proposals p on p.id=j.proposal_id
+    where j.id=(select job_id from issue87_test_proposals where label='retry')),
+  'claim mismatch leaves the newer job and proposal unchanged'
+);
+select extensions.is(
+  (public.complete_proposal_task_assignment(
+    (select job_id from issue87_test_proposals where label='retry'),
+    (select retry_token from issue87_test_proposals where label='retry'),
+    'integrity-bot-action-worker'
+  )->>'ok'),
+  'true',
+  'the current valid claim completes the happy path'
+);
+select extensions.ok(
+  (select t.assigned_to='Tasky' and p.status='completed'
+     from public.tasks t
+     join public.bot_proposals p on p.target_id=t.id
+    where t.id='25000000-0000-4000-8000-000000000001'),
+  'happy path assigns the task and completes its proposal'
+);
+select extensions.ok(
+  (select pg_catalog.jsonb_typeof(evidence->'type')='string'
+      and pg_catalog.length(pg_catalog.btrim(evidence->>'type'))>0
+      and pg_catalog.jsonb_typeof(evidence->'ref_id')='string'
+      and pg_catalog.length(pg_catalog.btrim(evidence->>'ref_id'))>0
+     from public.bot_proposals
+    where id=(select proposal_id from issue87_test_proposals where label='retry')),
+  'happy path records non-empty typed completion evidence'
+);
+select extensions.is(
+  (public.complete_proposal_task_assignment(
+    (select job_id from issue87_test_proposals where label='retry'),
+    (select retry_token from issue87_test_proposals where label='retry'),
+    'integrity-bot-action-worker'
+  )->>'code'),
+  'job_not_working',
+  'replaying a successful completion is rejected'
 );
 
 select * from extensions.finish();
