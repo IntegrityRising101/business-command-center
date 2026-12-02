@@ -382,6 +382,16 @@ begin
     raise exception 'Proposal assignee is not registered';
   end if;
 
+  update public.bot_proposals set status='approved', approved_at=pg_catalog.now(),
+    approved_by=p_user_id, updated_at=pg_catalog.now()
+   where id=v_proposal.id;
+  insert into public.bot_proposal_audit(user_id,proposal_id,event_type,actor_id,details)
+  values(p_user_id,v_proposal.id,'approved',p_user_id,
+    pg_catalog.jsonb_build_object(
+      'target_version_hash',v_proposal.target_version_hash,
+      'approval_binding_hash',v_proposal.approval_binding_hash
+    ));
+
   insert into public.bot_jobs(
     user_id,task_id,bot_name,title,instructions,status,priority,
     approval_required,approval_status,job_kind,action_type,input_payload,
@@ -395,8 +405,8 @@ begin
     1,'proposal:' || v_proposal.id::text,v_proposal.id
   ) returning * into v_job;
 
-  update public.bot_proposals set status='queued', approved_at=pg_catalog.now(),
-    approved_by=p_user_id, consumed_at=pg_catalog.now(), bot_job_id=v_job.id,
+  update public.bot_proposals set status='queued',
+    consumed_at=pg_catalog.now(), bot_job_id=v_job.id,
     updated_at=pg_catalog.now()
    where id=v_proposal.id;
   insert into public.bot_proposal_audit(user_id,proposal_id,event_type,actor_id,details)
