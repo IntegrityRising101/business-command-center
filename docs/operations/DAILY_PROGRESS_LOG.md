@@ -82,3 +82,34 @@ This log records dated work sessions, inspected areas, verified findings, change
 - All 13 workflow steps completed successfully, including frontend build, Deno checks, migration version uniqueness, isolated Supabase startup, full database reset, database tests, and stack shutdown.
 - Database test output: `Files=1, Tests=55`, `Result: PASS`.
 - **Scope qualification:** the 55 passing assertions are the existing Issue #87 test suite. No Issue #98 work-product-specific tests exist yet, and no work-product implementation has been validated by this run.
+
+
+## 2026-12-02 — Additional database contract review
+
+### Additional source files inspected
+- Base task schema and task activity audit migration.
+- Task-step migration and follow-up owner-attribution / RLS repair.
+- Existing Issue #87 invariant test suite.
+- Existing assignment RPC migration and proposal-binding helper.
+- Existing bot-action-request Edge Function and Supabase function configuration.
+- Issue #98 acceptance criteria.
+
+### Additional verified findings
+- The base task table is owner-scoped and later migrations add `expected_outcome`, start date, approval fields, and task-step support. The work-product snapshot must use only fields confirmed in the actual migration ledger.
+- `task_steps` has an owner `user_id` populated by a server-side trigger from its parent task. Step activity history retains owner attribution even if the parent task is deleted.
+- Task steps can be edited independently of the parent task. Approval-time snapshot validation must lock and recheck the parent task and relevant step rows; merely locking the task row and trusting a browser-provided hash is insufficient.
+- The existing assignment proposal helper binds only the task-assignment fields. Work-product binding needs its own canonical snapshot/binding helper that includes expected outcome and stable ordered task-step data.
+- The legacy direct assignment RPCs are removed by the Issue #87 proposal-gate migration. New work-product operations must not reintroduce a direct-assignment shortcut.
+- The existing Issue #87 test suite has 55 pgTAP assertions and includes runtime Safe Mode bypass checks for assignment claims/completions. Those checks do not cover work-product jobs.
+- The current Issue #87 validation workflow is hard-scoped to its integration branch. The new Issue #98 workflow now provides an independent validation lane for the execution-work-products feature branch.
+
+### Implementation design decisions reinforced
+- Keep work-product proposal creation, approval, claim, completion, failure/retry, and verification separate from assignment RPCs.
+- Lock and recompute task plus ordered step snapshots inside database transactions at proposal creation and owner approval.
+- Use server-managed bot capability allowlists, service-role-only execution RPCs, Safe Mode enforcement at the database write boundary, idempotency, leases, claim-token fencing, append-only audit, and bounded model output.
+- Preserve task assignment, task-step status, and parent task status during work-product execution and verification.
+
+### Current validation status
+- Issue #98 workflow run #47024415113: success.
+- All 13 workflow steps ran and passed.
+- Database tests: 1 file, 55 assertions, PASS. These are Issue #87 regression tests only; Issue #98-specific behavior remains unimplemented and untested.
