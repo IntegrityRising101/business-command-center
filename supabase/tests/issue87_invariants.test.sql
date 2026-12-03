@@ -1,7 +1,7 @@
 begin;
 
 create extension if not exists pgtap with schema extensions;
-select extensions.plan(50);
+select extensions.plan(55);
 
 select extensions.ok(
   exists(select 1 from information_schema.columns where table_schema='public' and table_name='task_steps' and column_name='user_id'),
@@ -242,7 +242,8 @@ values
  ('23000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000001','Stale assignment fixture','Operations','Planned','medium','pgtap'),
  ('24000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000001','Expired lease fixture','Operations','Planned','medium','pgtap'),
  ('25000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000001','Retry and happy path fixture','Operations','Planned','medium','pgtap'),
- ('26000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000001','Deleted target fixture','Operations','Planned','medium','pgtap');
+ ('26000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000001','Deleted target fixture','Operations','Planned','medium','pgtap'),
+ ('27000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000001','Safe Mode execution boundary fixture','Operations','Planned','medium','pgtap');
 
 insert into issue87_test_proposals(label,proposal_id)
 select 'reject',
@@ -260,6 +261,15 @@ select 'safe',
     '22000000-0000-4000-8000-000000000001','Tasky',
     pg_temp.issue87_snapshot('22000000-0000-4000-8000-000000000001'),
     repeat('a',64),repeat('b',64),'pgtap-safe-0001'
+  )).id;
+
+insert into issue87_test_proposals(label,proposal_id)
+select 'safe_runtime',
+  (public.create_task_assignment_proposal(
+    '10000000-0000-4000-8000-000000000001','Boss Bot',
+    '27000000-0000-4000-8000-000000000001','Tasky',
+    pg_temp.issue87_snapshot('27000000-0000-4000-8000-000000000001'),
+    repeat('a',64),repeat('b',64),'pgtap-safe-runtime-0001'
   )).id;
 
 insert into issue87_test_proposals(label,proposal_id)
@@ -356,6 +366,92 @@ $$;
 select extensions.ok(
   not (select global_safe_mode from public.bridge_config where singleton=true),
   'the verified owner can turn Safe Mode OFF explicitly'
+);
+
+-- Exercise the database triggers directly, bypassing the Edge Function.
+-- The same approved job must be blocked at claim and completion boundaries.
+update issue87_test_proposals
+   set job_id=(public.approve_and_queue_task_assignment_proposal(
+     '10000000-0000-4000-8000-000000000001',proposal_id,repeat('a',64),repeat('b',64)
+   )->>'job_id')::uuid
+ where label='safe_runtime';
+
+do $
+begin
+  perform public.set_bot_bridge_safe_mode('10000000-0000-4000-8000-000000000001',true);
+end;
+$;
+
+select extensions.throws_ok(
+  $select$select * from public.claim_bot_job_by_id(
+    (select job_id from issue87_test_proposals where label='safe_runtime'),
+    '10000000-0000-4000-8000-000000000001',
+    'integrity-bot-action-worker'
+  )$select$,
+  'P0001',
+  'Global Safe Mode is enabled; bot execution is blocked',
+  'database rejects a direct approved-job claim while Safe Mode is ON'
+);
+select extensions.ok(
+  (select j.status='queued' and j.claim_token is null and p.status='queued'
+     from public.bot_jobs j
+     join public.bot_proposals p on p.id=j.proposal_id
+    where j.id=(select job_id from issue87_test_proposals where label='safe_runtime')),
+  'blocked claim leaves the job queued and proposal unchanged'
+);
+
+do $
+begin
+  perform public.set_bot_bridge_safe_mode('10000000-0000-4000-8000-000000000001',false);
+end;
+$;
+
+update issue87_test_proposals p
+   set claim_token=(
+     select j.claim_token
+       from public.claim_bot_job_by_id(p.job_id,'10000000-0000-4000-8000-000000000001','integrity-bot-action-worker') j
+      limit 1
+   )
+ where label='safe_runtime';
+
+do $
+begin
+  perform public.set_bot_bridge_safe_mode('10000000-0000-4000-8000-000000000001',true);
+end;
+$;
+
+select extensions.throws_ok(
+  $select$select public.complete_proposal_task_assignment(
+    (select job_id from issue87_test_proposals where label='safe_runtime'),
+    (select claim_token from issue87_test_proposals where label='safe_runtime'),
+    'integrity-bot-action-worker'
+  )$select$,
+  'P0001',
+  'Global Safe Mode is enabled; bot execution is blocked',
+  'database rejects direct completion of an already-claimed job while Safe Mode is ON'
+);
+select extensions.ok(
+  (select j.status='working' and p.status='queued' and t.assigned_to is null
+     from public.bot_jobs j
+     join public.bot_proposals p on p.id=j.proposal_id
+     join public.tasks t on t.id=j.task_id
+    where j.id=(select job_id from issue87_test_proposals where label='safe_runtime')),
+  'blocked completion preserves working job, queued proposal, and unassigned task'
+);
+
+do $
+begin
+  perform public.set_bot_bridge_safe_mode('10000000-0000-4000-8000-000000000001',false);
+end;
+$;
+select extensions.is(
+  (public.complete_proposal_task_assignment(
+    (select job_id from issue87_test_proposals where label='safe_runtime'),
+    (select claim_token from issue87_test_proposals where label='safe_runtime'),
+    'integrity-bot-action-worker'
+  )->>'ok'),
+  'true',
+  'execution resumes only after the owner explicitly turns Safe Mode OFF'
 );
 select extensions.is(
   (public.approve_and_queue_task_assignment_proposal(
