@@ -317,7 +317,7 @@ select extensions.ok(
 );
 
 select extensions.ok(
-  (select count(*)=6 from public.bot_proposals p
+  (select count(*)=7 from public.bot_proposals p
     join issue87_test_proposals t on t.proposal_id=p.id
     where p.status='pending'),
   'proposal creation is allowed while Safe Mode is ON'
