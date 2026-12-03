@@ -70,3 +70,17 @@ No external sends, publishing, spending, deployments, destructive database opera
 ## Release boundary
 
 This branch is development-only. It does not apply migrations to production, deploy Edge Functions, change live permissions, or execute real tasks. PR #100 remains draft/unmerged and is not modified by this work.
+
+
+## Existing database constraints verified during implementation review
+
+The current schema imposes several concrete constraints that the implementation must address additively and explicitly:
+
+- `bot_jobs.job_kind` currently allows only `workspace_review` and `action`. A new `work_product` kind requires a deliberate constraint migration and corresponding indexes; it must not reuse `action/assign_task`.
+- Existing claim functions are assignment-specific: they require `job_kind = 'action'`, and the by-ID claim additionally requires `action_type = 'assign_task'` plus the fixed worker identity. The work-product worker therefore needs dedicated claim and completion RPCs with separate worker identity and strict proposal linkage.
+- The current Safe Mode trigger blocks transitions into `working` only for `job_kind = 'action'`. It must be extended to fail closed for `work_product` jobs too. The existing task-assignment trigger branch should remain intact.
+- Existing `bot_jobs` rows are owner-readable, while authenticated inserts/updates/deletes are restricted to `workspace_review`; executable jobs are service-role controlled. Preserve this boundary for work-product jobs and results.
+- Existing task-step data is owner-scoped through the parent task. Approval snapshots must include stable, ordered step fields and the task's `expected_outcome`; snapshot comparison must occur in the database, not trust a client hash alone.
+- Existing assignment completion persists the assignment and verifies it before writing evidence. Work-product completion must use the same claim-token fencing discipline but persist a bounded result only, without modifying task assignment or completion status.
+
+These findings are based on the current branch migrations `20261129141648_create_private_bot_job_center.sql`, `20261129220515_bot_execution_controls.sql`, `20261130193645_queue_owner_approved_bot_task_execution.sql`, `20261201090000_task_steps.sql`, `20261202010000_issue87_proposal_gate.sql`, and `20261202020000_enforce_safe_mode_at_execution_boundary.sql`.
