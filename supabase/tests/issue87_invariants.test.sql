@@ -376,11 +376,11 @@ update issue87_test_proposals
    )->>'job_id')::uuid
  where label='safe_runtime';
 
-do $
+do $$
 begin
   perform public.set_bot_bridge_safe_mode('10000000-0000-4000-8000-000000000001',true);
 end;
-$;
+$$;
 
 select extensions.throws_ok(
   $select$select * from public.claim_bot_job_by_id(
@@ -400,11 +400,11 @@ select extensions.ok(
   'blocked claim leaves the job queued and proposal unchanged'
 );
 
-do $
+do $$
 begin
   perform public.set_bot_bridge_safe_mode('10000000-0000-4000-8000-000000000001',false);
 end;
-$;
+$$;
 
 update issue87_test_proposals p
    set claim_token=(
@@ -414,11 +414,11 @@ update issue87_test_proposals p
    )
  where label='safe_runtime';
 
-do $
+do $$
 begin
   perform public.set_bot_bridge_safe_mode('10000000-0000-4000-8000-000000000001',true);
 end;
-$;
+$$;
 
 select extensions.throws_ok(
   $select$select public.complete_proposal_task_assignment(
@@ -439,11 +439,11 @@ select extensions.ok(
   'blocked completion preserves working job, queued proposal, and unassigned task'
 );
 
-do $
+do $$
 begin
   perform public.set_bot_bridge_safe_mode('10000000-0000-4000-8000-000000000001',false);
 end;
-$;
+$$;
 select extensions.is(
   (public.complete_proposal_task_assignment(
     (select job_id from issue87_test_proposals where label='safe_runtime'),
