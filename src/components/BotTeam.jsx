@@ -56,6 +56,8 @@ export default function BotTeam({tasks=[],logs=[],userId,onOpenTasks,onAddLog,on
  },new Map()).values()].filter(group=>group.length>1);
  const boardAuditLines=[
    'MASTER TASK BOARD SNAPSHOT (all saved task records):',
+   `Report generated: ${new Date().toLocaleString()}`,
+   'Scope: every task row loaded for the signed-in owner; bot-specific counts are reported separately.',
    `Total: ${tasks.length} · Open: ${open.length} · Done: ${done.length} · Overdue: ${overdue.length}`,
    `Open missing due dates: ${boardMissingDue.length} · Open missing owners: ${boardMissingOwner.length} · Owner approval flags: ${approvalNeeded}`,
    `Done missing completion timestamp: ${doneMissingTimestamp.length} · Duplicate-title groups for review: ${duplicateGroups.length}`,
