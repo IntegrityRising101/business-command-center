@@ -55,3 +55,23 @@ This log records dated work sessions, inspected areas, verified findings, change
 2. Finish the Document Center.
 3. Finish the Core Bot Team using the shared, permissioned bot architecture.
 4. Add marketing, finance, and industry bot packages afterward.
+
+
+## 2026-12-02 — Execution Bot validation pipeline and sequencing update
+
+### Additional work performed
+- Added `.github/workflows/issue98-validation.yml` on the Issue #98 feature branch. It runs the frontend build, Deno type checks, migration-version uniqueness check, isolated Supabase start/reset, and database tests. It is scoped to the Issue #98 feature branch, pull requests to main from that branch, and manual dispatch on that branch.
+- Triggered the new workflow through the feature-branch push. Run: [Issue 98 Execution Bot Validation #1](https://github.com/IntegrityRising101/business-command-center/actions/runs/47024415113).
+- Updated the canonical Master To-Do List (Issue #103) to reflect the owner's clarified sequence: Execution Bot first, then the Core Bot Team, then Document Center; marketing, finance, and industry-specific packages remain later.
+
+### Validation status at this log update
+- Frontend build: passed.
+- Deno type checks for the existing shared proposal helper, bot-action-request, and integrity-bot-chat: passed.
+- Migration version uniqueness: passed.
+- Isolated Supabase stack startup: passed.
+- Database reset and test steps: still running at the time of this note. No pass is claimed until the workflow finishes successfully.
+
+### Next actions
+- Inspect the complete workflow result and logs, including whether all required steps ran.
+- Continue the Issue #98 test-first implementation. The current workflow is the repeatable validation baseline; add the work-product worker type check and new pgTAP cases as those files are implemented.
+- Keep the feature branch isolated; no merge, production migration, or Edge Function deployment.
