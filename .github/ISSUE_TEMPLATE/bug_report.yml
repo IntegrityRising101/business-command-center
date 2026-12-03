@@ -1,0 +1,64 @@
+name: Bug report
+description: Report a reproducible defect in the Business Command Center.
+title: "[Bug]: "
+labels: []
+body:
+  - type: markdown
+    attributes:
+      value: "Please search existing issues first. Do not include passwords, API keys, private customer data, or other secrets."
+  - type: textarea
+    id: summary
+    attributes:
+      label: What is broken?
+      description: Describe the observed problem and where it occurs.
+      placeholder: "When I ..., the system ..."
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Project area
+      options:
+        - Task Management
+        - Bot Team
+        - Document Center
+        - Security and Permissions
+        - Authentication
+        - CI and Testing
+        - Deployment
+        - Other
+    validations:
+      required: true
+  - type: dropdown
+    id: priority
+    attributes:
+      label: Impact / priority
+      options:
+        - P0 - Critical: security, data loss, or production outage
+        - P1 - High: core workflow or release blocked
+        - P2 - Normal: important defect with workaround
+        - P3 - Low: polish or convenience
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: List the exact steps and expected versus actual result.
+      placeholder: "1. Open ...\n2. Select ...\n3. Observe ..."
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence
+      description: Add a safe screenshot, error text, commit, workflow, or related issue link. Redact personal information and secrets.
+    validations:
+      required: false
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: What proves this is fixed?
+      description: State the observable result or test that should pass.
+    validations:
+      required: true

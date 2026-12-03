@@ -22,12 +22,13 @@ jobs:
     timeout-minutes: 35
     steps:
       - name: Check out integration branch
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
-          node-version: "20"
+          node-version: "24"
+          package-manager-cache: false
 
       - name: Install frontend dependencies
         run: npm install
@@ -51,7 +52,7 @@ jobs:
 
       - name: Set up Supabase CLI
         id: setup_supabase
-        uses: supabase/setup-cli@v1
+        uses: supabase/setup-cli@v3
         with:
           version: latest
 

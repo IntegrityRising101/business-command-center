@@ -21,14 +21,17 @@ These are separate product identities; do not merge their codebases, databases, 
 
 **Detailed progress history:** [Project progress record](docs/PROJECT_PROGRESS.md).
 
+**Reliability & organization system:** [Operating rules, repair workflow, approval gates, and release checklist](docs/operations/RELIABILITY_AND_ORGANIZATION_SYSTEM.md).
+
+**Bot Execution Architecture:** [Proposal, approval, worker execution, claim-token fencing, audit rules, verification, and release status](docs/operations/BOT_EXECUTION_ARCHITECTURE.md).
+
 **Public launch security & policy checklist (both products):** [Open the shared owner checklist](docs/PUBLIC_LAUNCH_SECURITY_POLICY_CHECKLIST.md).
 
 ## What It Helps You Organize
 - **AI projects:** Track AI-assisted projects, tools, prompts, and where finished content will be used.
 - **Social media and website work:** Organize posts, campaigns, updates, and deadlines.
 - **Merchandise launches:** Plan ideas, mockups, descriptions, promotions, and launch tasks.
-- **Task management:** Move work through Planned, In Progress, and Launched/Done.
-- **Priorities and focus:** Use priority indicators, categories, search, and Focus Today.
+- **Task management:** Organize work through clear task statuses, priorities, categories, search, and Focus Today.
 - **Bot team roadmap:** Plan friendly task bots led by Boss Bot, plus a Program Manager Bot for software operations.
 
 ## AI Management Team (Planned)
@@ -93,14 +96,11 @@ Maintained by **Integrity Rising**.
 
 **United by Truth, Driven by Purpose.**
 
-
 ## Bot chat foundation
 Individual bot conversations, a shared Team Inbox, and owner-approved memory are being introduced in the current development branch. The Supabase migration and required setup, privacy notes, limitations, and verification checklist are documented in [Bot Chat, Team Inbox, and Owner-Approved Memory](docs/BOT_CHAT_TEAM_MEMORY.md). This MVP uses local rule-based starter replies; it is not yet connected to a generative AI provider or independent background agents.
 
-
 ## Live GPT Chat
 Bot Team chat uses a secure Supabase Edge Function. See [docs/LIVE_GPT_CHAT.md](docs/LIVE_GPT_CHAT.md). Store the OpenAI API key only as a Supabase Function secret.
-
 
 ## Social Media Manager Bot (Planned)
 The Social Media Manager Bot is planned for Facebook, Instagram, LinkedIn, TikTok, YouTube, and X. Its approved product direction includes a platform-specific content calendar, draft previews, owner approval queue, secure official-API connections, controlled scheduling/publishing, and weekly analytics.
