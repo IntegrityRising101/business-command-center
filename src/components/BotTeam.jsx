@@ -42,8 +42,26 @@ export default function BotTeam({tasks=[],logs=[],userId,onOpenTasks,onAddLog,on
  const overdue=open.filter(t=>t.due_date&&t.due_date<today());
  const wins=logs.filter(l=>String(l.text||'').includes('🏆')).slice(0,8);
  const assigned=tasks.filter(t=>t.assigned_to).length;
- const unassigned=open.filter(t=>!t.assigned_to).length;
+ const unassigned=open.filter(t=>!String(t.assigned_to||'').trim()).length;
  const approvalNeeded=open.filter(t=>t.approval_required).length;
+ const boardMissingDue=open.filter(t=>!t.due_date);
+ const boardMissingOwner=open.filter(t=>!String(t.assigned_to||'').trim());
+ const doneMissingTimestamp=done.filter(t=>!t.completed_at);
+ const duplicateGroups=[...tasks.reduce((groups,task)=>{
+   const key=String(task.title||'').trim().toLowerCase();
+   if(!key)return groups;
+   if(!groups.has(key))groups.set(key,[]);
+   groups.get(key).push(task);
+   return groups;
+ },new Map()).values()].filter(group=>group.length>1);
+ const boardAuditLines=[
+   'MASTER TASK BOARD SNAPSHOT (all saved task records):',
+   `Total: ${tasks.length} · Open: ${open.length} · Done: ${done.length} · Overdue: ${overdue.length}`,
+   `Open missing due dates: ${boardMissingDue.length} · Open missing owners: ${boardMissingOwner.length} · Owner approval flags: ${approvalNeeded}`,
+   `Done missing completion timestamp: ${doneMissingTimestamp.length} · Duplicate-title groups for review: ${duplicateGroups.length}`,
+   'Duplicate titles are review candidates only; no task records were merged or deleted.',
+   ...(duplicateGroups.length?duplicateGroups.map(group=>`• ${group[0].title}: ${group.map(t=>`${t.status} [${t.id}]`).join(' / ')}`):['No duplicate titles found.'])
+ ];
 
  const getAssigned=bot=>{
    const explicit=tasks.filter(t=>t.assigned_to===bot.name);
@@ -78,11 +96,11 @@ export default function BotTeam({tasks=[],logs=[],userId,onOpenTasks,onAddLog,on
     }
     case 'Boss Bot': {
       const top=[...open].sort((a,b)=>priorityRank(a)-priorityRank(b)||(a.due_date||'9999').localeCompare(b.due_date||'9999')).slice(0,3);
-      lines=['OWNER BRIEFING',`Open tasks: ${open.length} · Completed: ${done.length} · Overdue: ${overdue.length}`,`Owner approvals flagged: ${approvalNeeded} · Unassigned open tasks: ${unassigned}`,'Top priorities:',...(top.length?top.map((t,i)=>`${i+1}. ${t.title} — ${t.priority||'normal'} · ${dueLabel(t)}`):['No open tasks right now.']),'Recommended owner action: review the highest-priority item and confirm its next step.'];break;
+      lines=['OWNER BRIEFING',...boardAuditLines,`Open tasks: ${open.length} · Completed: ${done.length} · Overdue: ${overdue.length}`,`Owner approvals flagged: ${approvalNeeded} · Unassigned open tasks: ${boardMissingOwner.length}`,'Top priorities:',...(top.length?top.map((t,i)=>`${i+1}. ${t.title} — ${t.priority||'normal'} · ${dueLabel(t)}`):['No open tasks right now.']),'Recommended owner action: review the highest-priority item and confirm its next step.'];break;
     }
     case 'Tasky': {
       const queue=[...open].sort((a,b)=>priorityRank(a)-priorityRank(b)).slice(0,5);
-      lines=['TASK BOARD CHECK',`Open tasks: ${open.length} · Unassigned: ${unassigned}`,`Open tasks without due dates: ${missingDue.length}`,'Suggested work queue:',...(queue.length?queue.map((t,i)=>`${i+1}. ${t.title} — ${t.status} · ${t.priority||'normal'}`):['Nothing waiting in the queue.']),'Next step: assign an owner and due date to the most important unassigned task.'];break;
+      lines=['TASK BOARD CHECK',...boardAuditLines,`Open tasks: ${open.length} · Unassigned: ${boardMissingOwner.length}`,`Open tasks without due dates: ${boardMissingDue.length}`,'Suggested work queue:',...(queue.length?queue.map((t,i)=>`${i+1}. ${t.title} — ${t.status} · ${t.priority||'normal'}`):['Nothing waiting in the queue.']),'Next step: assign an owner and due date to the most important unassigned task.'];break;
     }
     case 'Deadline Bot': {
       const upcoming=open.filter(t=>t.due_date&&t.due_date>=today()).sort((a,b)=>a.due_date.localeCompare(b.due_date)).slice(0,5);
@@ -193,7 +211,7 @@ export default function BotTeam({tasks=[],logs=[],userId,onOpenTasks,onAddLog,on
       const undated=buildOpen.filter(t=>!t.due_date);
       const unassignedBuild=buildOpen.filter(t=>!t.assigned_to);
       const next=[...buildOpen].sort((a,b)=>priorityRank(a)-priorityRank(b)||(a.due_date||'9999').localeCompare(b.due_date||'9999')).slice(0,5);
-      lines=['BUILD SECRETARY — DAILY ORGANIZATION',`Build-related records: ${buildTasks.length} · Open action items: ${buildOpen.length} · Completed: ${buildTasks.length-buildOpen.length}`,`Missing due dates: ${undated.length} · Missing owners: ${unassignedBuild.length}`,'Priority follow-ups:',...(next.length?next.map((t,i)=>`${i+1}. ${t.title} — ${t.priority||'normal'} · ${t.assigned_to||'Owner not assigned'} · ${dueLabel(t)}`):['No matching open build action items found.']),'Secretary checklist:','• Record meeting date, attendees, decisions, and unresolved questions.','• Convert each approved decision into an action item with an owner and due date.','• Prepare follow-up reminders for the owner to review.','• Keep build notes and status summaries organized.','This workspace reads saved task data and prepares records only. It does not send messages or change tasks.'];break;
+      lines=['BUILD SECRETARY — DAILY ORGANIZATION',...boardAuditLines,`Build-related records: ${buildTasks.length} · Open action items: ${buildOpen.length} · Completed: ${buildTasks.length-buildOpen.length}`,`Missing due dates: ${undated.length} · Missing owners: ${unassignedBuild.length}`,'Priority follow-ups:',...(next.length?next.map((t,i)=>`${i+1}. ${t.title} — ${t.priority||'normal'} · ${t.assigned_to||'Owner not assigned'} · ${dueLabel(t)}`):['No matching open build action items found.']),'Secretary checklist:','• Record meeting date, attendees, decisions, and unresolved questions.','• Convert each approved decision into an action item with an owner and due date.','• Prepare follow-up reminders for the owner to review.','• Keep build notes and status summaries organized.','This workspace reads saved task data and prepares records only. It does not send messages or change tasks.'];break;
     }
    }
    return lines.join('\n');
