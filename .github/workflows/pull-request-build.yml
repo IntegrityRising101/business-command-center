@@ -25,3 +25,13 @@ jobs:
 
       - name: Build application
         run: npm run build
+
+      - name: Set up Deno
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+
+      - name: Type-check bot Edge Functions
+        run: |
+          deno check supabase/functions/bot-action-request/index.ts
+          deno check supabase/functions/bot-execution-control/index.ts
