@@ -35,6 +35,12 @@ export default function BotTeam({tasks=[],logs=[],userId,onOpenTasks,onAddLog,on
  const [voiceMessage,setVoiceMessage]=useState('');
  const [recentJobs,setRecentJobs]=useState([]);
  const [jobBusy,setJobBusy]=useState(false);
+ const [executionStopped,setExecutionStopped]=useState(false);
+ const [executionControlReady,setExecutionControlReady]=useState(false);
+ const [executionStopBusy,setExecutionStopBusy]=useState(false);
+ useEffect(()=>{if(!userId){setExecutionControlReady(false);return;}let active=true;supabase.functions.invoke('bot-execution-control',{body:{action:'status'}}).then(({data,error})=>{if(!active)return;if(error||!data?.control){setExecutionControlReady(false);setMessage('Emergency Stop status is unavailable. Server-side execution remains protected by database controls.');return;}setExecutionStopped(!!data.control.is_stopped);setExecutionControlReady(true);});return()=>{active=false;};},[userId]);
+ const changeExecutionStop=async()=>{if(!userId||executionStopBusy)return;setExecutionStopBusy(true);const action=executionStopped?'resume':'stop';try{const {data,error}=await supabase.functions.invoke('bot-execution-control',{body:{action,reason:action==='stop'?'Owner activated the Business Command Center Emergency Stop.':null}});if(error||!data?.ok||!data?.control)throw new Error(data?.error||error?.message||'The execution control could not be saved.');setExecutionStopped(!!data.control.is_stopped);setExecutionControlReady(true);setMessage(action==='stop'?'Emergency Stop is active. Bot execution is blocked server-side.':'Emergency Stop released. Owner-approved execution may resume.');}catch(error){setMessage(String(error?.message||'Emergency Stop update failed.'));}finally{setExecutionStopBusy(false);}};
+
  useEffect(()=>{if(!userId)return;let active=true;supabase.from('bot_jobs').select('id,bot_name,title,status,result,error,created_at,completed_at').eq('user_id',userId).order('created_at',{ascending:false}).limit(12).then(({data,error})=>{if(active&&!error)setRecentJobs(data||[]);});return()=>{active=false;};},[userId]);
  useEffect(()=>()=>{if('speechSynthesis' in window)window.speechSynthesis.cancel();},[selectedBot]);
  const open=tasks.filter(isOpen);
@@ -214,6 +220,8 @@ export default function BotTeam({tasks=[],logs=[],userId,onOpenTasks,onAddLog,on
  const eligibleBossRecommendations=bossRecommendations.filter(item=>!item.blocked&&item.bot);
  const applySafeAssignments=async()=>{if(!onApplyAssignments||!eligibleBossRecommendations.length)return;setMessage('Boss Bot is saving eligible routine assignments…');const results=await onApplyAssignments(eligibleBossRecommendations);const succeeded=results.filter(item=>item.ok).length;const failed=results.length-succeeded;setMessage(succeeded+' routine task assignment(s) saved.'+(failed?' '+failed+' task(s) were skipped and remain for review.':''));};
  const runBot=async bot=>{
+   if(executionStopped){setMessage('Emergency Stop is active. Bot jobs cannot be started.');return;}
+
    if(!userId){setMessage('Sign in before running and saving bot jobs.');return;}
    setJobBusy(true);setMessage(`${bot.name} is starting its workspace job…`);
    let jobId=null;
@@ -262,6 +270,13 @@ export default function BotTeam({tasks=[],logs=[],userId,onOpenTasks,onAddLog,on
 
  return <div className="bot-team">
   <section className="bot-welcome"><div className="bot-crown">👑</div><div><p className="bot-kicker">YOUR FRIENDLY AI MANAGEMENT TEAM</p><h2>Meet the Bot Squad!</h2><p>Run a test in each workspace and see what your helpers can do with saved business data.</p></div><div className="boss-message"><strong>Boss Bot says:</strong><br/>“Let's turn the plan into progress—one verified step at a time!”</div></section>
+  <section className="bot-execution-stop" style={{border:'2px solid #b08b43',borderRadius:14,padding:16,margin:'16px 0',background:'#f8f6ef',color:'#183b3b'}}>
+   <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:12,flexWrap:'wrap'}}>
+    <div><p className="bot-kicker" style={{margin:'0 0 4px'}}>OWNER CONTROL</p><h3 style={{margin:'0 0 4px'}}>🛑 Bot Execution Emergency Stop</h3><p style={{margin:0}}>{!executionControlReady?'Checking the server control…':executionStopped?'STOPPED — new bot jobs and task assignments are blocked.':'RUNNING — approved bot actions may proceed through their safeguards.'}</p></div>
+    <button type="button" className="gold" disabled={!executionControlReady||executionStopBusy||!userId} onClick={changeExecutionStop} style={{minWidth:150}}>{executionStopBusy?'Saving…':executionStopped?'Resume Bot Execution':'STOP ALL BOT EXECUTION'}</button>
+   </div>
+   <small style={{display:'block',marginTop:8}}>This control is owner-authenticated and enforced by the database. It does not delete jobs or change task records.</small>
+  </section>
   <section className="bot-original-art" aria-label="Original Integrity Rising AI Bot Team artwork">
    {posterAvailable&&<img src="/business-command-center/images/bot-squad-portraits.svg" alt="Integrity Rising AI Bot Squad: individual teal and gold robot portraits" onError={()=>setPosterAvailable(false)}/>}
    {!posterAvailable&&<div className="bot-art-pending"><span>🤖 ✨</span><strong>Our original AI Bot Team artwork</strong><p>The exact team poster will appear here when its image file is added to the app assets. All current bot workspaces remain available.</p></div>}
@@ -290,7 +305,7 @@ export default function BotTeam({tasks=[],logs=[],userId,onOpenTasks,onAddLog,on
     <small className="boss-assignment-note">Assignments update only the selected task's Assigned To field. They do not start work, change status, alter due dates, or grant execution permissions.</small>
    </section>}
    {selectedBot.name==='Maily'&&<div className="bot-test-panel"><h3>Draft a test email</h3><label>Recipient name (optional)<input value={draftRecipient} onChange={e=>setDraftRecipient(e.target.value)} placeholder="Name or organization"/></label><label>Purpose<textarea rows="2" value={draftPurpose} onChange={e=>setDraftPurpose(e.target.value)}/></label><button type="button" className="gold" onClick={makeDraft}>Create email draft</button>{draft&&<><label>Editable draft<textarea rows="12" value={draft} onChange={e=>setDraft(e.target.value)}/></label><button type="button" onClick={copyDraft}>Copy draft</button></>}</div>}
-   <div className="bot-workspace-actions"><button type="button" disabled={jobBusy} onClick={()=>runBot(selectedBot)}>{jobBusy?'Running and saving…':'Run workspace test'}</button><button type="button" onClick={()=>{setSelectedBot(null);onOpenTasks?.()}}>Open task board</button><button type="button" className="gold" onClick={()=>setSelectedBot(null)}>Close</button></div>
+   <div className="bot-workspace-actions"><button type="button" disabled={jobBusy||executionStopped} onClick={()=>runBot(selectedBot)}>{jobBusy?'Running and saving…':'Run workspace test'}</button><button type="button" onClick={()=>{setSelectedBot(null);onOpenTasks?.()}}>Open task board</button><button type="button" className="gold" onClick={()=>setSelectedBot(null)}>Close</button></div>
    <div className="bot-voice-controls"><button type="button" onClick={speakBot}>🔊 Speak {selectedBot.name}</button><button type="button" onClick={stopBotVoice}>Stop voice</button><small aria-live="polite">{voiceMessage||'Voice plays only when you press Speak.'}</small></div>
    {report?.name===selectedBot.name&&<div className="bot-run-report"><div><strong>{selectedBot.name} report</strong><small>{report.at}</small></div><pre>{report.text}</pre></div>}
    {message&&<p className="bot-test-message" role="status">{message}</p>}
