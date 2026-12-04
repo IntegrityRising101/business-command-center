@@ -21,3 +21,7 @@ The Emergency Stop is owner-scoped and enforced in PostgreSQL, not just in the b
 
 ## Deployment boundary
 This PR is code and migration preparation only. It does not apply the migration, deploy an Edge Function, merge to `main`, or change the live Supabase project. The repository's tracked migration history must be reconciled with existing live migrations before a clean-room replay can be certified.
+
+
+## Automated checks
+The pull-request validation workflow runs the frontend production build and Deno type-checks both `bot-action-request` and `bot-execution-control`. These checks validate source/build integrity; they do not replace database migration or runtime concurrency tests.
