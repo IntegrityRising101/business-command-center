@@ -1,4 +1,6 @@
--- Add structured entry types to the existing daily log without changing or deleting saved notes.
+-- Provenance: recovered verbatim from the applied production migration ledger.
+-- Original migration version: 20261128212301
+
 alter table public.daily_logs
   add column if not exists entry_type text not null default 'Progress';
 
