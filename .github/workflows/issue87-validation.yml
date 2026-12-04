@@ -22,10 +22,10 @@ jobs:
     timeout-minutes: 35
     steps:
       - name: Check out integration branch
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: "20"
 
@@ -39,6 +39,7 @@ jobs:
           VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
 
       - name: Set up Deno
+        id: setup_deno
         uses: denoland/setup-deno@v2
         with:
           deno-version: v2.x
@@ -51,7 +52,7 @@ jobs:
 
       - name: Set up Supabase CLI
         id: setup_supabase
-        uses: supabase/setup-cli@v1
+        uses: supabase/setup-cli@v3
         with:
           version: latest
 
