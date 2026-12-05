@@ -1,0 +1,43 @@
+name: Dependency Security (SCA)
+
+on:
+  push:
+    branches:
+      - main
+      - security/sca-dependency-guardrails
+  pull_request:
+    branches:
+      - main
+  schedule:
+    - cron: "17 8 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  dependency-security:
+    name: Dependency vulnerability and license review
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          package-manager-cache: false
+
+      # The repository currently has no committed package-lock.json.
+      # Generate a temporary lock from package.json so npm audit can run.
+      # A committed lockfile is still required for fully reproducible builds.
+      - name: Install dependencies for audit
+        run: npm install --ignore-scripts --no-audit --no-fund
+
+      - name: Block high and critical dependency vulnerabilities
+        run: npm audit --audit-level=high
+
+      - name: Generate dependency license inventory
+        run: npx --yes license-checker@25.0.1 --summary
