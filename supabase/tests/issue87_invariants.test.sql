@@ -1,7 +1,7 @@
 begin;
 
 create extension if not exists pgtap with schema extensions;
-select extensions.plan(55);
+select extensions.plan(63);
 
 select extensions.ok(
   exists(select 1 from information_schema.columns where table_schema='public' and table_name='task_steps' and column_name='user_id'),
@@ -121,6 +121,49 @@ select extensions.ok(
   and position('claim_token is distinct from p_claim_token' in pg_catalog.pg_get_functiondef('public.complete_proposal_task_assignment(uuid,uuid,text)'::regprocedure))
       < position('job_state_invalid' in pg_catalog.pg_get_functiondef('public.complete_proposal_task_assignment(uuid,uuid,text)'::regprocedure)),
   'claim-token mismatch is fenced before later job-state checks'
+);
+
+-- Server-only RPC boundary: authenticated clients cannot invoke privileged
+-- proposal/worker functions directly; the trusted Edge Function uses service_role.
+select extensions.ok(
+  not has_function_privilege('authenticated','public.initialize_bot_bridge_owner(uuid)'::regprocedure,'EXECUTE')
+  and has_function_privilege('service_role','public.initialize_bot_bridge_owner(uuid)'::regprocedure,'EXECUTE'),
+  'bridge initialization is service-role-only'
+);
+select extensions.ok(
+  not has_function_privilege('authenticated','public.set_bot_bridge_safe_mode(uuid,boolean)'::regprocedure,'EXECUTE')
+  and has_function_privilege('service_role','public.set_bot_bridge_safe_mode(uuid,boolean)'::regprocedure,'EXECUTE'),
+  'Safe Mode changes are service-role-only'
+);
+select extensions.ok(
+  not has_function_privilege('authenticated','public.create_task_assignment_proposal(uuid,text,uuid,text,jsonb,text,text,text)'::regprocedure,'EXECUTE')
+  and has_function_privilege('service_role','public.create_task_assignment_proposal(uuid,text,uuid,text,jsonb,text,text,text)'::regprocedure,'EXECUTE'),
+  'proposal creation is service-role-only'
+);
+select extensions.ok(
+  not has_function_privilege('authenticated','public.approve_and_queue_task_assignment_proposal(uuid,uuid,text,text)'::regprocedure,'EXECUTE')
+  and has_function_privilege('service_role','public.approve_and_queue_task_assignment_proposal(uuid,uuid,text,text)'::regprocedure,'EXECUTE'),
+  'proposal approval and queueing are service-role-only'
+);
+select extensions.ok(
+  not has_function_privilege('authenticated','public.reject_task_assignment_proposal(uuid,uuid)'::regprocedure,'EXECUTE')
+  and has_function_privilege('service_role','public.reject_task_assignment_proposal(uuid,uuid)'::regprocedure,'EXECUTE'),
+  'proposal rejection is service-role-only'
+);
+select extensions.ok(
+  not has_function_privilege('authenticated','public.claim_bot_job_by_id(uuid,uuid,text)'::regprocedure,'EXECUTE')
+  and has_function_privilege('service_role','public.claim_bot_job_by_id(uuid,uuid,text)'::regprocedure,'EXECUTE'),
+  'job claiming is service-role-only'
+);
+select extensions.ok(
+  not has_function_privilege('authenticated','public.claim_next_bot_job(text)'::regprocedure,'EXECUTE')
+  and has_function_privilege('service_role','public.claim_next_bot_job(text)'::regprocedure,'EXECUTE'),
+  'next-job claiming is service-role-only'
+);
+select extensions.ok(
+  not has_function_privilege('authenticated','public.complete_proposal_task_assignment(uuid,uuid,text)'::regprocedure,'EXECUTE')
+  and has_function_privilege('service_role','public.complete_proposal_task_assignment(uuid,uuid,text)'::regprocedure,'EXECUTE'),
+  'task-assignment completion is service-role-only'
 );
 
 -- Create an isolated owner/task/step. Deleting the task cascades the step,
