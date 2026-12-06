@@ -15,6 +15,10 @@ Rebuild the proposal-gated Execution Bot on `reconcile/issue-87-from-current-mai
 - Current `BotChat.jsx` contains private conversations and owner-controlled bot memory. These must be preserved.
 - Current main migration filenames differ from the older baseline migration filenames carried by PR #100. PR #100's historical migrations must not be copied blindly.
 
+## Additional migration-history blocker
+
+The tracked current-main migration directory does not include the original bootstrap migration that creates `public.tasks` and `public.daily_logs`, nor the recovered migration that creates `public.bot_jobs`. Those base definitions are present in the historical PR #100 branch, but not in current main's tracked migration history. This means a clean-room replay from current main cannot yet be certified from the tracked migrations alone. Before the proposal gate can be validated, reconstruct and reconcile the missing baseline migration history against the live Supabase migration ledger and the current schema. Do not blindly replay historical migrations over the live database.
+
 ## Required integration changes
 
 1. Create a new additive proposal-gate migration against the actual current-main schema. Verify every referenced column, constraint, function signature, and trigger before relying on it.
