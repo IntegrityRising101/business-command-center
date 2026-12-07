@@ -64,18 +64,24 @@ begin
       completed_at = pg_catalog.now()
   where id = v_job and user_id = v_owner;
 
+  -- A free-form value must not be copied into the audit record.
+  update public.bot_jobs
+  set failure_code = 'token=DO_NOT_LOG'
+  where id = v_job and user_id = v_owner;
+
   select count(*) into v_events
   from public.bot_job_audit
   where job_id = v_job and user_id = v_owner;
 
-  if v_events <> 4 then
-    raise exception 'Expected 4 lifecycle events; found %', v_events;
+  if v_events <> 5 then
+    raise exception 'Expected 5 lifecycle events; found %', v_events;
   end if;
 
   if not exists (select 1 from public.bot_job_audit where job_id = v_job and event_type = 'job_created')
      or not exists (select 1 from public.bot_job_audit where job_id = v_job and event_type = 'claim_attempted')
      or not exists (select 1 from public.bot_job_audit where job_id = v_job and event_type = 'retry_scheduled')
-     or not exists (select 1 from public.bot_job_audit where job_id = v_job and event_type = 'job_failed') then
+     or not exists (select 1 from public.bot_job_audit where job_id = v_job and event_type = 'job_failed')
+     or not exists (select 1 from public.bot_job_audit where job_id = v_job and event_type = 'failure_recorded') then
     raise exception 'One or more expected lifecycle event types are missing';
   end if;
 
@@ -88,6 +94,7 @@ begin
         or coalesce(before_state::text, '') like '%DO_NOT_COPY_TO_AUDIT%'
         or coalesce(after_state::text, '') like '%DO_NOT_COPY_TO_AUDIT%'
         or coalesce(metadata::text, '') like '%DO_NOT_COPY_TO_AUDIT%'
+        or coalesce(failure_code, '') like '%DO_NOT_LOG%'
       )
   ) into v_has_sensitive_data;
 
@@ -98,6 +105,13 @@ begin
   begin
     update public.bot_job_audit set event_type = 'status_changed' where job_id = v_job;
     raise exception 'Append-only test failed: UPDATE unexpectedly succeeded';
+  exception when others then
+    if sqlerrm <> 'Bot job audit history is append-only' then raise; end if;
+  end;
+
+  begin
+    truncate public.bot_job_audit;
+    raise exception 'Append-only test failed: TRUNCATE unexpectedly succeeded';
   exception when others then
     if sqlerrm <> 'Bot job audit history is append-only' then raise; end if;
   end;
