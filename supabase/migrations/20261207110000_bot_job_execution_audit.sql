@@ -82,6 +82,8 @@ declare
   v_after jsonb;
   v_new_failure_code text;
   v_old_failure_code text;
+  v_old_status text;
+  v_old_attempt_count integer;
 begin
   v_actor_type := case
     when pg_catalog.current_setting('request.jwt.claim.role', true) = 'authenticated' then 'owner'
@@ -132,6 +134,8 @@ begin
       return new;
     end if;
 
+    v_old_status := old.status;
+    v_old_attempt_count := old.attempt_count;
     v_before := pg_catalog.jsonb_build_object(
       'status', old.status,
       'attempt_count', old.attempt_count,
@@ -167,9 +171,9 @@ begin
   ) values (
     new.id, new.user_id, v_event_type, v_actor_type, v_actor_id,
     new.job_kind, new.action_type,
-    case when tg_op = 'INSERT' then null else old.status end,
+    v_old_status,
     new.status,
-    case when tg_op = 'INSERT' then null else old.attempt_count end,
+    v_old_attempt_count,
     new.attempt_count, new.worker_id, v_new_failure_code,
     v_before, v_after,
     pg_catalog.jsonb_build_object(
