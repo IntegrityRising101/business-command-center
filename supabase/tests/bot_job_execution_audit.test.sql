@@ -13,6 +13,17 @@ begin
   if not (select relrowsecurity from pg_catalog.pg_class where oid = 'public.bot_job_audit'::regclass) then
     raise exception 'RLS is not enabled on bot_job_audit';
   end if;
+  if not exists (
+    select 1 from pg_catalog.pg_policies
+    where schemaname = 'public'
+      and tablename = 'bot_job_audit'
+      and cmd = 'SELECT'
+      and 'authenticated' = any(roles::text[])
+      and qual ilike '%auth.uid()%'
+      and qual ilike '%user_id%'
+  ) then
+    raise exception 'Owner-scoped SELECT policy is missing or does not reference auth.uid() and user_id';
+  end if;
   if has_table_privilege('authenticated', 'public.bot_job_audit', 'INSERT')
      or has_table_privilege('authenticated', 'public.bot_job_audit', 'UPDATE')
      or has_table_privilege('authenticated', 'public.bot_job_audit', 'DELETE')
@@ -105,6 +116,13 @@ begin
   begin
     update public.bot_job_audit set event_type = 'status_changed' where job_id = v_job;
     raise exception 'Append-only test failed: UPDATE unexpectedly succeeded';
+  exception when others then
+    if sqlerrm <> 'Bot job audit history is append-only' then raise; end if;
+  end;
+
+  begin
+    delete from public.bot_job_audit where job_id = v_job;
+    raise exception 'Append-only test failed: DELETE unexpectedly succeeded';
   exception when others then
     if sqlerrm <> 'Bot job audit history is append-only' then raise; end if;
   end;
