@@ -85,7 +85,7 @@ create policy "Owners can decide pending bot proposals"
     and status in ('approved','rejected')
     and decided_by = (select auth.uid())
     and decided_at is not null
-    and (expires_at is null or expires_at > now())
+    and (status = 'rejected' or expires_at is null or expires_at > now())
     and exists (
       select 1 from public.tasks t
       where t.id = target_task_id
@@ -136,6 +136,9 @@ create or replace function public.audit_bot_proposal_decision()
 returns trigger language plpgsql security definer set search_path = ''
 as $$
 begin
+  if new.status not in ('approved','rejected') then
+    return new;
+  end if;
   insert into public.bot_proposal_audit
     (proposal_id,user_id,event_type,actor_type,actor_id,before_snapshot,after_snapshot,metadata)
   values
