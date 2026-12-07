@@ -10,6 +10,17 @@ declare
   v_has_sensitive_data boolean;
   v_stopped boolean;
 begin
+  if not (select relrowsecurity from pg_catalog.pg_class where oid = 'public.bot_job_audit'::regclass) then
+    raise exception 'RLS is not enabled on bot_job_audit';
+  end if;
+  if has_table_privilege('authenticated', 'public.bot_job_audit', 'INSERT')
+     or has_table_privilege('authenticated', 'public.bot_job_audit', 'UPDATE')
+     or has_table_privilege('authenticated', 'public.bot_job_audit', 'DELETE')
+     or has_table_privilege('service_role', 'public.bot_job_audit', 'INSERT')
+     or has_table_privilege('service_role', 'public.bot_job_audit', 'UPDATE')
+     or has_table_privilege('service_role', 'public.bot_job_audit', 'DELETE') then
+    raise exception 'Application roles have unexpected write privileges on bot_job_audit';
+  end if;
   select t.user_id into v_owner
   from public.tasks t
   order by t.created_at
@@ -83,6 +94,13 @@ begin
   if v_has_sensitive_data then
     raise exception 'Audit record contains a claim-token field or test payload marker';
   end if;
+
+  begin
+    update public.bot_job_audit set event_type = 'status_changed' where job_id = v_job;
+    raise exception 'Append-only test failed: UPDATE unexpectedly succeeded';
+  exception when others then
+    if sqlerrm <> 'Bot job audit history is append-only' then raise; end if;
+  end;
 end;
 $test$;
 
