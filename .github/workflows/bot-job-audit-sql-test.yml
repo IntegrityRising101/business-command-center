@@ -1,0 +1,111 @@
+name: Bot Job Audit SQL Test
+
+on:
+  pull_request:
+    branches: ['main']
+    paths:
+      - 'supabase/migrations/**'
+      - 'supabase/tests/**'
+      - '.github/workflows/bot-job-audit-sql-test.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit-sql-test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_USER: postgres
+          POSTGRES_DB: bcc_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d bcc_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+
+      - name: Install PostgreSQL client
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+
+      - name: Prepare isolated Supabase-compatible test fixtures
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d bcc_test -v ON_ERROR_STOP=1 <<'SQL'
+          create extension if not exists pgcrypto;
+          create role anon nologin;
+          create role authenticated nologin;
+          create role service_role nologin;
+
+          create schema auth;
+          grant usage on schema auth to authenticated;
+          create table auth.users (id uuid primary key);
+          create or replace function auth.uid()
+          returns uuid language sql stable
+          as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
+
+          create table public.tasks (
+            id uuid primary key default gen_random_uuid(),
+            user_id uuid not null,
+            created_at timestamptz not null default now()
+          );
+
+          create table public.bot_execution_control (
+            user_id uuid primary key,
+            is_stopped boolean not null default false
+          );
+
+          create table public.bot_jobs (
+            id uuid primary key default gen_random_uuid(),
+            user_id uuid not null,
+            bot_name text not null,
+            title text not null,
+            instructions text not null,
+            status text not null,
+            priority text not null,
+            job_kind text not null,
+            action_type text,
+            input_payload jsonb not null default '{}'::jsonb,
+            approval_required boolean not null default false,
+            approval_status text not null default 'not_required',
+            attempt_count integer not null default 0,
+            max_attempts integer not null default 3,
+            worker_id text,
+            failure_code text,
+            next_attempt_at timestamptz,
+            claimed_at timestamptz,
+            started_at timestamptz,
+            completed_at timestamptz,
+            lease_expires_at timestamptz
+          );
+
+          insert into auth.users (id)
+          values ('11111111-1111-4111-8111-111111111111');
+          insert into public.tasks (user_id)
+          values ('11111111-1111-4111-8111-111111111111');
+          insert into public.bot_execution_control (user_id, is_stopped)
+          values ('11111111-1111-4111-8111-111111111111', false);
+          SQL
+
+      - name: Apply audit migration to isolated PostgreSQL
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d bcc_test -v ON_ERROR_STOP=1 \
+            -f supabase/migrations/20261207110000_bot_job_execution_audit.sql
+
+      - name: Run rollback-only audit integration test
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d bcc_test -v ON_ERROR_STOP=1 \
+            -f supabase/tests/bot_job_execution_audit.test.sql
