@@ -9,6 +9,7 @@ declare
   v_events integer;
   v_has_sensitive_data boolean;
   v_stopped boolean;
+  v_other_owner uuid := '22222222-2222-4222-8222-222222222222';
 begin
   if not (select relrowsecurity from pg_catalog.pg_class where oid = 'public.bot_job_audit'::regclass) then
     raise exception 'RLS is not enabled on bot_job_audit';
@@ -36,6 +37,8 @@ begin
      or has_table_privilege('service_role', 'public.bot_job_audit', 'TRUNCATE') then
     raise exception 'Application roles have unexpected write privileges on bot_job_audit';
   end if;
+  insert into auth.users (id) values (v_other_owner) on conflict (id) do nothing;
+
   select t.user_id into v_owner
   from public.tasks t
   order by t.created_at
@@ -44,6 +47,7 @@ begin
   if v_owner is null then
     raise exception 'Test requires an existing owner with at least one task';
   end if;
+  perform pg_catalog.set_config('test.bot_job_audit_owner', v_owner::text, true);
 
   select coalesce(c.is_stopped, false) into v_stopped
   from public.bot_execution_control c
@@ -156,5 +160,25 @@ begin
   end;
 end;
 $test$;
+
+-- Verify that authenticated users can see only their own audit rows.
+set local role authenticated;
+select pg_catalog.set_config('request.jwt.claim.sub', '22222222-2222-4222-8222-222222222222', true);
+do $rls$
+begin
+  if exists (select 1 from public.bot_job_audit) then
+    raise exception 'RLS exposed another owner''s bot job audit records';
+  end if;
+end;
+$rls$;
+select pg_catalog.set_config('request.jwt.claim.sub', current_setting('test.bot_job_audit_owner'), true);
+do $rls$
+begin
+  if not exists (select 1 from public.bot_job_audit) then
+    raise exception 'RLS hid the authenticated owner''s own bot job audit records';
+  end if;
+end;
+$rls$;
+reset role;
 
 rollback;
