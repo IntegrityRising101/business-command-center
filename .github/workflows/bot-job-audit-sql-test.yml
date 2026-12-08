@@ -148,7 +148,7 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: |
-          psql -h localhost -U postgres -d bcc_test -v ON_ERROR_STOP=1 \\
+          psql -h localhost -U postgres -d bcc_test -v ON_ERROR_STOP=1 \
             -f supabase/migrations/20261208110000_reconcile_bot_job_execution_audit.sql
 
       - name: Run rollback-only audit integration test
