@@ -1,11 +1,9 @@
 name: Generate npm lockfile (temporary security helper)
 
 on:
-  push:
+  pull_request:
     branches:
-      - security/npm-lockfile-hardening
-    paths:
-      - ".github/workflows/generate-lockfile.yml"
+      - main
 
 permissions:
   contents: read
