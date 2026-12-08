@@ -100,12 +100,9 @@ begin
     v_event_type := 'job_created';
     v_before := null;
   else
-    if old.attempt_count is distinct from new.attempt_count
-       or (old.status is distinct from new.status and new.status = 'working') then
-      v_event_type := 'claim_attempted';
-    elsif old.status is distinct from new.status and new.status = 'retry_wait' then
-      v_event_type := 'retry_scheduled';
-    elsif old.status is distinct from new.status and new.status = 'completed' then
+    -- Classify explicit status transitions before attempt-count changes so a
+    -- terminal transition cannot be mislabeled as a claim attempt.
+    if old.status is distinct from new.status and new.status = 'completed' then
       v_event_type := 'job_completed';
     elsif old.status is distinct from new.status and new.status = 'failed' then
       v_event_type := 'job_failed';
@@ -113,6 +110,11 @@ begin
       v_event_type := 'job_blocked';
     elsif old.status is distinct from new.status and new.status = 'cancelled' then
       v_event_type := 'job_cancelled';
+    elsif old.status is distinct from new.status and new.status = 'retry_wait' then
+      v_event_type := 'retry_scheduled';
+    elsif old.attempt_count is distinct from new.attempt_count
+       or (old.status is distinct from new.status and new.status = 'working') then
+      v_event_type := 'claim_attempted';
     elsif old.status is distinct from new.status then
       v_event_type := 'status_changed';
     elsif old.approval_required is distinct from new.approval_required
@@ -196,7 +198,7 @@ create trigger bot_jobs_audit_lifecycle_insert
 
 drop trigger if exists bot_jobs_audit_lifecycle_update on public.bot_jobs;
 create trigger bot_jobs_audit_lifecycle_update
-  after update of status, attempt_count, worker_id, claimed_at, failure_code, next_attempt_at,
+  after update of status, attempt_count, job_kind, action_type, worker_id, claimed_at, failure_code, next_attempt_at,
   started_at, completed_at, lease_expires_at, approval_required, approval_status
   on public.bot_jobs
   for each row execute function public.audit_bot_job_lifecycle();
