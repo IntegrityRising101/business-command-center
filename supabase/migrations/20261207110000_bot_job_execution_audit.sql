@@ -8,7 +8,7 @@ create table if not exists public.bot_job_audit (
   event_type text not null check (event_type in (
     'job_created','claim_attempted','retry_scheduled','job_completed',
     'job_failed','job_blocked','job_cancelled','status_changed',
-    'lease_changed','failure_recorded'
+    'lease_changed','failure_recorded','approval_changed','execution_timing_changed'
   )),
   actor_type text not null check (actor_type in ('owner','worker','system')),
   actor_id uuid,
@@ -123,10 +123,17 @@ begin
       v_event_type := 'job_cancelled';
     elsif old.status is distinct from new.status then
       v_event_type := 'status_changed';
+    elsif old.approval_required is distinct from new.approval_required
+       or old.approval_status is distinct from new.approval_status then
+      v_event_type := 'approval_changed';
     elsif old.failure_code is distinct from new.failure_code then
       v_event_type := 'failure_recorded';
+    elsif old.started_at is distinct from new.started_at
+       or old.completed_at is distinct from new.completed_at then
+      v_event_type := 'execution_timing_changed';
     elsif old.worker_id is distinct from new.worker_id
-       or old.claimed_at is distinct from new.claimed_at then
+       or old.claimed_at is distinct from new.claimed_at
+       or old.lease_expires_at is distinct from new.lease_expires_at then
       v_event_type := 'lease_changed';
     elsif old.next_attempt_at is distinct from new.next_attempt_at then
       v_event_type := 'retry_scheduled';
@@ -146,7 +153,9 @@ begin
       'claimed_at', old.claimed_at,
       'started_at', old.started_at,
       'completed_at', old.completed_at,
-      'lease_expires_at', old.lease_expires_at
+      'lease_expires_at', old.lease_expires_at,
+      'approval_required', old.approval_required,
+      'approval_status', old.approval_status
     );
   end if;
 
@@ -160,7 +169,9 @@ begin
     'claimed_at', new.claimed_at,
     'started_at', new.started_at,
     'completed_at', new.completed_at,
-    'lease_expires_at', new.lease_expires_at
+    'lease_expires_at', new.lease_expires_at,
+    'approval_required', new.approval_required,
+    'approval_status', new.approval_status
   );
 
   insert into public.bot_job_audit (
@@ -195,6 +206,7 @@ create trigger bot_jobs_audit_lifecycle_insert
 
 drop trigger if exists bot_jobs_audit_lifecycle_update on public.bot_jobs;
 create trigger bot_jobs_audit_lifecycle_update
-  after update of status, attempt_count, worker_id, claimed_at, failure_code, next_attempt_at
+  after update of status, attempt_count, worker_id, claimed_at, failure_code, next_attempt_at,
+  started_at, completed_at, lease_expires_at, approval_required, approval_status
   on public.bot_jobs
   for each row execute function public.audit_bot_job_lifecycle();
