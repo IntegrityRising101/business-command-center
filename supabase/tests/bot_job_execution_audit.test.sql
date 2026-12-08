@@ -27,9 +27,13 @@ begin
   if has_table_privilege('authenticated', 'public.bot_job_audit', 'INSERT')
      or has_table_privilege('authenticated', 'public.bot_job_audit', 'UPDATE')
      or has_table_privilege('authenticated', 'public.bot_job_audit', 'DELETE')
+     or has_table_privilege('authenticated', 'public.bot_job_audit', 'TRUNCATE')
+     or has_table_privilege('anon', 'public.bot_job_audit', 'SELECT')
+     or has_table_privilege('anon', 'public.bot_job_audit', 'INSERT')
      or has_table_privilege('service_role', 'public.bot_job_audit', 'INSERT')
      or has_table_privilege('service_role', 'public.bot_job_audit', 'UPDATE')
-     or has_table_privilege('service_role', 'public.bot_job_audit', 'DELETE') then
+     or has_table_privilege('service_role', 'public.bot_job_audit', 'DELETE')
+     or has_table_privilege('service_role', 'public.bot_job_audit', 'TRUNCATE') then
     raise exception 'Application roles have unexpected write privileges on bot_job_audit';
   end if;
   select t.user_id into v_owner
@@ -62,7 +66,8 @@ begin
 
   update public.bot_jobs
   set status = 'working', attempt_count = 1,
-      worker_id = 'audit-test-worker', claimed_at = pg_catalog.now()
+      worker_id = 'audit-test-worker', claimed_at = pg_catalog.now(),
+      started_at = pg_catalog.now()
   where id = v_job and user_id = v_owner;
 
   update public.bot_jobs
@@ -80,19 +85,35 @@ begin
   set failure_code = 'token=DO_NOT_LOG'
   where id = v_job and user_id = v_owner;
 
+  -- Changes to execution timestamps, lease expiry, and approval state must each be audited.
+  update public.bot_jobs
+  set started_at = started_at + interval '1 second'
+  where id = v_job and user_id = v_owner;
+
+  update public.bot_jobs
+  set lease_expires_at = pg_catalog.now() + interval '10 minutes'
+  where id = v_job and user_id = v_owner;
+
+  update public.bot_jobs
+  set approval_required = true, approval_status = 'approved'
+  where id = v_job and user_id = v_owner;
+
   select count(*) into v_events
   from public.bot_job_audit
   where job_id = v_job and user_id = v_owner;
 
-  if v_events <> 5 then
-    raise exception 'Expected 5 lifecycle events; found %', v_events;
+  if v_events <> 8 then
+    raise exception 'Expected 8 lifecycle events; found %', v_events;
   end if;
 
   if not exists (select 1 from public.bot_job_audit where job_id = v_job and event_type = 'job_created')
      or not exists (select 1 from public.bot_job_audit where job_id = v_job and event_type = 'claim_attempted')
      or not exists (select 1 from public.bot_job_audit where job_id = v_job and event_type = 'retry_scheduled')
      or not exists (select 1 from public.bot_job_audit where job_id = v_job and event_type = 'job_failed')
-     or not exists (select 1 from public.bot_job_audit where job_id = v_job and event_type = 'failure_recorded') then
+     or not exists (select 1 from public.bot_job_audit where job_id = v_job and event_type = 'failure_recorded')
+     or not exists (select 1 from public.bot_job_audit where job_id = v_job and event_type = 'execution_timing_changed')
+     or not exists (select 1 from public.bot_job_audit where job_id = v_job and event_type = 'lease_changed')
+     or not exists (select 1 from public.bot_job_audit where job_id = v_job and event_type = 'approval_changed') then
     raise exception 'One or more expected lifecycle event types are missing';
   end if;
 
