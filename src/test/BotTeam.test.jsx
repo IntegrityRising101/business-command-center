@@ -97,8 +97,7 @@ describe('BotTeam workspaces', () => {
     render(<BotTeam tasks={sampleTasks} logs={[]} userId="owner-1" />)
     await waitFor(() => expect(screen.getByText(/STOPPED — new bot jobs and task assignments are blocked/i)).toBeInTheDocument())
     openBot('Tasky')
-    fireEvent.click(screen.getByRole('button', { name: 'Run workspace test' }))
-    expect(screen.getByText(/Emergency Stop is active/i)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Run workspace test' })).toBeDisabled()
     expect(mocks.inserts).toHaveLength(0)
   })
 
