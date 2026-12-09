@@ -28,7 +28,7 @@ jobs:
         with:
           node-version: '20'
       - name: Install dependencies
-        run: npm install
+        run: npm install --ignore-scripts
       - name: Run tests and generate LCOV coverage
         run: npm run test:coverage
       - name: Cache SonarQube packages
