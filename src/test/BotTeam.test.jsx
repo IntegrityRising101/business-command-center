@@ -108,4 +108,28 @@ describe('BotTeam workspaces', () => {
     expect(screen.getAllByText('Completed').length).toBeGreaterThan(0)
     expect(screen.getByText('Complete book workbook')).toBeInTheDocument()
   })
+  it.each([
+    ['Tasky', 'TASK BOARD CHECK'],
+    ['Deadline Bot', 'DEADLINE SCAN'],
+    ['Doc Bot', 'DOCUMENT ORGANIZATION CHECK'],
+    ['Scout', 'RESEARCH QUEUE PREPARED'],
+    ['Cheer Bot', 'WALL OF WINS'],
+    ['Program Manager Bot', 'PROGRAM MANAGER — SOFTWARE DELIVERY COORDINATION'],
+    ['Build Secretary', 'BUILD SECRETARY — DAILY ORGANIZATION'],
+    ['Secretary Bot', 'SECRETARY BOT · VERIFIED ADMINISTRATIVE REPORT'],
+    ['Security & Policy Monitor', 'SECURITY & POLICY MONITOR — READ-ONLY REVIEW'],
+  ])('generates a read-only report for %s', async (botName, reportHeading) => {
+    const tasks = [
+      ...sampleTasks,
+      { id: 'security-1', title: 'Review security and privacy policy', category: 'Security', status: 'In Progress', priority: 'high', approval_required: true },
+      { id: 'build-1', title: 'Prepare build meeting agenda', category: 'Build', status: 'Planned', priority: 'medium' },
+      { id: 'software-1', title: 'Test website release workflow', category: 'Software', status: 'In Progress', priority: 'high' },
+    ]
+    const { container } = render(<BotTeam tasks={tasks} logs={[{ id: 'win-2', text: '🏆 Completed a milestone', date: '2026-12-02' }]} userId="owner-1" />)
+    openBot(botName)
+    fireEvent.click(screen.getByRole('button', { name: 'Run workspace test' }))
+    await waitFor(() => expect(screen.getByText(botName + ' report')).toBeInTheDocument())
+    expect(container.querySelector('.bot-run-report pre').textContent).toContain(reportHeading)
+  })
+
 })
