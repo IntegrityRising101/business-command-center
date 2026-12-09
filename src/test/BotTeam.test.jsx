@@ -105,7 +105,7 @@ describe('BotTeam workspaces', () => {
     render(<BotTeam tasks={sampleTasks} logs={[{ id: 'win-1', text: '🏆 Finished a milestone', date: '2026-12-01' }]} userId="owner-1" />)
     expect(screen.getByText('Finished a milestone')).toBeInTheDocument()
     openBot('Cheer Bot')
-    expect(screen.getByText('1')).toBeInTheDocument()
+    expect(screen.getByText('Completed')).toBeInTheDocument()
     expect(screen.getByText('Complete book workbook')).toBeInTheDocument()
   })
 })
