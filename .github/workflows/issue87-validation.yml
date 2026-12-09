@@ -59,7 +59,7 @@ jobs:
       - name: Check migration version uniqueness
         shell: bash
         run: |
-          duplicates=$(find supabase/migrations -maxdepth 1 -name '*.sql' -printf '%f\n' | sed -E 's/^([0-9]+)_.*/\1/' | sort | uniq -d)
+          duplicates=$(find supabase/migrations -maxdepth 1 -name '*.sql' -printf '%f\\n' | sed -E 's/^([0-9]+)_.*/\\1/' | sort | uniq -d)
           if [ -n "$duplicates" ]; then
             echo "Duplicate migration versions found:"
             echo "$duplicates"
@@ -77,4 +77,10 @@ jobs:
 
       - name: Stop isolated local Supabase stack
         if: always() && steps.setup_supabase.outcome == 'success'
-        run: supabase stop --no-backup
+        shell: bash
+        run: |
+          if command -v supabase >/dev/null 2>&1; then
+            supabase stop --no-backup
+          else
+            echo "::warning::Supabase CLI is not on PATH; skipping cleanup. The GitHub-hosted runner will be discarded after this job."
+          fi
