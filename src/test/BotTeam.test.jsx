@@ -49,7 +49,7 @@ describe('BotTeam workspaces', () => {
 
   afterEach(() => cleanup())
 
-  it('renders the full twelve-bot roster and owner emergency control', () => {
+  it('renders the full twelve-bot roster and owner emergency control', async () => {
     render(<BotTeam tasks={sampleTasks} logs={[]} userId="owner-1" />)
     expect(screen.getByText('Meet your assistants')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Open Security & Policy Monitor workspace' })).toBeInTheDocument()
