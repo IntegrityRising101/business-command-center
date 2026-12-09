@@ -28,7 +28,7 @@ describe('BotTeam workspace', () => {
       />
     );
 
-    expect(screen.getByText('Bot Execution Emergency Stop')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Bot Execution Emergency Stop/ })).toBeInTheDocument();
     expect(screen.getByText('Open tasks')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Meet your assistants' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Open Boss Bot workspace' })).toBeInTheDocument();
