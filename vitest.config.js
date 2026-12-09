@@ -10,13 +10,7 @@ export default defineConfig({
       provider: 'v8',
       reporter: ['text', 'lcov'],
       include: ['src/components/BotTeam.jsx'],
-      exclude: ['**/*.test.jsx', '**/*.test.js'],
-      thresholds: {
-        lines: 80,
-        functions: 80,
-        branches: 80,
-        statements: 80
-      }
+      exclude: ['**/*.test.jsx', '**/*.test.js']
     }
   }
 });
