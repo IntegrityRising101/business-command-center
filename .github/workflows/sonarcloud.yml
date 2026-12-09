@@ -56,4 +56,8 @@ jobs:
           args: >
             -Dsonar.organization=integrityrising101
             -Dsonar.projectKey=IntegrityRising101_business-command-center
+            -Dsonar.sources=src
+            -Dsonar.tests=src
+            -Dsonar.exclusions=**/*.test.jsx,**/*.test.js,**/test/**
+            -Dsonar.test.inclusions=**/*.test.jsx,**/*.test.js,**/test/**
             -Dsonar.javascript.lcov.reportPaths=coverage/lcov.info
