@@ -51,7 +51,8 @@ describe('BotTeam workspace', () => {
     const dialog = screen.getByRole('dialog');
     expect(dialog).toBeInTheDocument();
     expect(within(dialog).getByRole('heading', { name: 'Boss Bot' })).toBeInTheDocument();
-    expect(within(dialog).getByText('Team leadership and job coordination')).toBeInTheDocument();
+    expect(within(dialog).getByText('Team Manager & Job Distributor')).toBeInTheDocument();
+    expect(within(dialog).getByText(/Leads the bot team.*does not bypass owner approval/)).toBeInTheDocument();
     expect(within(dialog).getByText(/Escalate security, privacy, spending/)).toBeInTheDocument();
     expect(within(dialog).getByTestId('bot-chat-placeholder')).toBeInTheDocument();
   });
