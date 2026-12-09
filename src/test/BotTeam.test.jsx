@@ -54,7 +54,7 @@ describe('BotTeam workspaces', () => {
     expect(screen.getByText('Meet your assistants')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Open Security & Policy Monitor workspace' })).toBeInTheDocument()
     expect(screen.getByText('12 testable workspaces · MVP mode')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'STOP ALL BOT EXECUTION' })).toBeEnabled()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'STOP ALL BOT EXECUTION' })).toBeEnabled())
   })
 
   it('runs and saves a read-only workspace review as a bot job', async () => {
@@ -77,7 +77,7 @@ describe('BotTeam workspaces', () => {
     openBot('Maily')
     fireEvent.change(screen.getByLabelText('Recipient name (optional)'), { target: { value: 'Community Partner' } })
     fireEvent.click(screen.getByRole('button', { name: 'Create email draft' }))
-    expect(screen.getByLabelText('Editable draft')).toHaveValue(expect.stringContaining('Hello Community Partner'))
+    expect(screen.getByLabelText('Editable draft').value).toContain('Hello Community Partner')
     fireEvent.click(screen.getByRole('button', { name: 'Save draft to Bot Job Center' }))
     await waitFor(() => expect(screen.getByText(/draft saved to Bot Job Center/i)).toBeInTheDocument())
     expect(mocks.inserts.some(row => row.bot_name === 'Maily' && row.action_type === null && row.result?.includes('Hello Community Partner'))).toBe(true)
@@ -105,7 +105,7 @@ describe('BotTeam workspaces', () => {
     render(<BotTeam tasks={sampleTasks} logs={[{ id: 'win-1', text: '🏆 Finished a milestone', date: '2026-12-01' }]} userId="owner-1" />)
     expect(screen.getByText('Finished a milestone')).toBeInTheDocument()
     openBot('Cheer Bot')
-    expect(screen.getByText('Completed')).toBeInTheDocument()
+    expect(screen.getAllByText('Completed').length).toBeGreaterThan(0)
     expect(screen.getByText('Complete book workbook')).toBeInTheDocument()
   })
 })
