@@ -1,6 +1,6 @@
 import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import BotTeam from './BotTeam';
 
 vi.mock('./BotChat', () => ({
@@ -48,11 +48,12 @@ describe('BotTeam workspace', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Open Boss Bot workspace' }));
 
-    expect(screen.getByRole('dialog')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Boss Bot' })).toBeInTheDocument();
-    expect(screen.getByText('Team leadership and job coordination')).toBeInTheDocument();
-    expect(screen.getByText(/Escalate security, privacy, spending/)).toBeInTheDocument();
-    expect(screen.getByTestId('bot-chat-placeholder')).toBeInTheDocument();
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toBeInTheDocument();
+    expect(within(dialog).getByRole('heading', { name: 'Boss Bot' })).toBeInTheDocument();
+    expect(within(dialog).getByText('Team leadership and job coordination')).toBeInTheDocument();
+    expect(within(dialog).getByText(/Escalate security, privacy, spending/)).toBeInTheDocument();
+    expect(within(dialog).getByTestId('bot-chat-placeholder')).toBeInTheDocument();
   });
 
   it('closes the selected workspace without changing task records', () => {
