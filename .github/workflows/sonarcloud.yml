@@ -27,7 +27,6 @@ jobs:
         uses: "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce"
         with:
           node-version: '20'
-          cache: npm
       - name: Install dependencies
         run: npm install
       - name: Run tests and generate LCOV coverage
