@@ -106,8 +106,10 @@ begin
     and j.attempt_count<j.max_attempts
     and (not j.approval_required or j.approval_status='approved')
     and (
-      j.action_type is distinct from 'assign_task'
-      or (
+      (j.action_type is distinct from 'assign_task' or p_worker_id='integrity-bot-action-worker')
+      and (
+        j.action_type is distinct from 'assign_task'
+        or (
         j.proposal_id is not null
         and exists (
           select 1
@@ -121,6 +123,7 @@ begin
             and p.payload=j.input_payload
             and encode(extensions.digest(convert_to(p.payload::text,'UTF8'),'sha256'),'hex')=p.binding_hash
         )
+      )
       )
     )
   order by case j.priority when 'high' then 0 when 'medium' then 1 else 2 end,j.created_at
@@ -157,9 +160,11 @@ begin
     and j.attempt_count<j.max_attempts
     and (not j.approval_required or j.approval_status='approved')
     and (
-      j.action_type is distinct from 'assign_task'
-      or (
-        j.proposal_id is not null
+      (j.action_type is distinct from 'assign_task' or p_worker_id='integrity-bot-action-worker')
+      and (
+        j.action_type is distinct from 'assign_task'
+        or (
+          j.proposal_id is not null
         and exists (
           select 1
           from public.bot_proposals p
@@ -171,6 +176,7 @@ begin
             and p.target_task_id=j.task_id
             and p.payload=j.input_payload
             and encode(extensions.digest(convert_to(p.payload::text,'UTF8'),'sha256'),'hex')=p.binding_hash
+        )
         )
       )
     )
