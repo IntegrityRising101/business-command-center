@@ -1,1 +1,0 @@
-Temporary trigger for the approved npm lockfile generation workflow. Remove after the workflow completes.
