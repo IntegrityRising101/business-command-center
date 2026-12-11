@@ -1,0 +1,108 @@
+name: Bot Proposal Terminal Audit SQL Test
+
+on:
+  pull_request:
+    branches: ['main']
+    paths:
+      - 'supabase/migrations/**'
+      - 'supabase/tests/**'
+      - '.github/workflows/bot-proposal-terminal-audit-sql-test.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  proposal-audit-sql-test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_USER: postgres
+          POSTGRES_DB: bcc_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d bcc_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Install PostgreSQL client
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+
+      - name: Prepare isolated proposal audit fixtures
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d bcc_test -v ON_ERROR_STOP=1 <<'SQL'
+          do $roles$
+          begin
+            if not exists (select 1 from pg_roles where rolname = 'anon') then create role anon nologin; end if;
+            if not exists (select 1 from pg_roles where rolname = 'authenticated') then create role authenticated nologin; end if;
+            if not exists (select 1 from pg_roles where rolname = 'service_role') then create role service_role nologin; end if;
+          end;
+          $roles$;
+
+          create extension if not exists pgcrypto;
+          create schema auth;
+          create table auth.users (id uuid primary key);
+          create or replace function auth.uid()
+          returns uuid language sql stable
+          as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
+
+          create table public.bot_proposals (
+            id uuid primary key default gen_random_uuid(),
+            user_id uuid not null,
+            status text not null default 'pending',
+            decided_by uuid,
+            decision_reason text
+          );
+
+          create table public.bot_proposal_audit (
+            id uuid primary key default gen_random_uuid(),
+            proposal_id uuid not null,
+            user_id uuid not null,
+            event_type text not null check (event_type in (
+              'submitted','approved','rejected','cancelled','expired',
+              'job_created','executed','failed'
+            )),
+            actor_type text not null check (actor_type in ('owner','bot','system')),
+            actor_id uuid,
+            before_snapshot jsonb,
+            after_snapshot jsonb,
+            metadata jsonb not null default '{}'::jsonb,
+            created_at timestamptz not null default now()
+          );
+          SQL
+
+      - name: Apply proposal terminal audit migration
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d bcc_test -v ON_ERROR_STOP=1 \
+            -f supabase/migrations/20261210130000_audit_bot_proposal_terminal_events.sql
+
+      - name: Attach proposal decision audit trigger
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d bcc_test -v ON_ERROR_STOP=1 <<'SQL'
+          create trigger bot_proposals_audit_decision
+            after update of status on public.bot_proposals
+            for each row
+            when (old.status is distinct from new.status)
+            execute function public.audit_bot_proposal_decision();
+          SQL
+
+      - name: Run rollback-only proposal audit integration test
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d bcc_test -v ON_ERROR_STOP=1 \
+            -f supabase/tests/bot_proposal_terminal_audit.test.sql
