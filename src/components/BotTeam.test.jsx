@@ -211,7 +211,7 @@ describe('BotTeam workspace', () => {
     expect(screen.getByText('1 eligible')).toBeInTheDocument();
     expect(screen.getAllByText(/Owner review required/).length).toBeGreaterThan(0);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Assign all 1 eligible routine tasks' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Assign' }));
     await waitFor(() => expect(onApplyAssignments).toHaveBeenCalledTimes(1));
     expect(onApplyAssignments.mock.calls[0][0]).toHaveLength(1);
     expect(onApplyAssignments.mock.calls[0][0][0].task.id).toBe('routine');
