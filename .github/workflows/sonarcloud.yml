@@ -1,4 +1,5 @@
 name: SonarCloud analysis
+
 on:
   push:
     branches:
@@ -11,30 +12,52 @@ on:
       - synchronize
       - reopened
   workflow_dispatch:
+
 permissions:
   contents: read
   pull-requests: read
   id-token: write
+
 jobs:
   analysis:
     runs-on: ubuntu-latest
     steps:
       - name: Check out source
-        uses: "actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5"
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
         with:
           fetch-depth: 0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '20'
+          package-manager-cache: false
+
+      - name: Install locked dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Generate Bot Team coverage report
+        run: npm run test:coverage
+
       - name: Cache SonarQube packages
-        uses: "actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830"
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: ~/.sonar/cache
           key: ${{ runner.os }}-sonar
           restore-keys: ${{ runner.os }}-sonar
+
       - name: Authenticate with SonarQube Cloud
-        uses: "SonarSource/sonarqube-auth-action@b372e2c2930aadfcc4f4399446da1e12772709ad"
+        uses: SonarSource/sonarqube-auth-action@b372e2c2930aadfcc4f4399446da1e12772709ad
         id: auth
+
       - name: SonarQube Scan
-        uses: "SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16"
+        uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16
         with:
           args: >
             -Dsonar.organization=integrityrising101
             -Dsonar.projectKey=IntegrityRising101_business-command-center
+            -Dsonar.sources=src
+            -Dsonar.tests=src
+            -Dsonar.exclusions=**/*.test.jsx,**/*.test.js,**/test/**
+            -Dsonar.test.inclusions=**/*.test.jsx,**/*.test.js,**/test/**
+            -Dsonar.javascript.lcov.reportPaths=coverage/lcov.info
