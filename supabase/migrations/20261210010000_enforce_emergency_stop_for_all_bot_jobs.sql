@@ -16,16 +16,16 @@ declare
   v_stopped boolean;
   v_requires_execution boolean;
 begin
-  v_requires_execution :=
-    tg_op = 'INSERT'
-    or (
-      tg_op = 'UPDATE'
-      and (
-        (new.status is distinct from old.status
-          and new.status in ('queued','retry_wait','working','completed'))
-        or new.job_kind is distinct from old.job_kind
-      )
-    );
+  if tg_op = 'INSERT' then
+    v_requires_execution := true;
+  elsif tg_op = 'UPDATE' then
+    v_requires_execution :=
+      (new.status is distinct from old.status
+        and new.status in ('queued','retry_wait','working','completed'))
+      or new.job_kind is distinct from old.job_kind;
+  else
+    v_requires_execution := false;
+  end if;
 
   if v_requires_execution then
     perform pg_catalog.pg_advisory_xact_lock(
