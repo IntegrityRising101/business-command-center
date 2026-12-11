@@ -17,6 +17,34 @@ begin
 end;
 $function$;
 
+-- Keep the proposal-to-job binding check in one fail-closed database predicate.
+create or replace function public.has_valid_approved_bot_assignment_proposal(p_job_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path to ''
+as $function$
+  select exists (
+    select 1
+    from public.bot_jobs j
+    join public.bot_proposals p
+      on p.id=j.proposal_id
+     and p.user_id=j.user_id
+     and p.job_id=j.id
+     and p.action_type='assign_task'
+     and p.target_task_id=j.task_id
+     and p.payload=j.input_payload
+     and p.status='approved'
+     and encode(extensions.digest(convert_to(p.payload::text,'UTF8'),'sha256'),'hex')=p.binding_hash
+    where j.id=p_job_id
+      and j.job_kind='action'
+      and j.action_type='assign_task'
+      and j.approval_required=true
+      and j.approval_status='approved'
+  );
+$function$;
+
 create or replace function public.claim_bot_job_by_id(
   p_job_id uuid,
   p_user_id uuid,
@@ -64,18 +92,7 @@ begin
     and j.approval_status='approved'
     and j.attempt_count<j.max_attempts
     and j.proposal_id is not null
-    and exists (
-      select 1
-      from public.bot_proposals p
-      where p.id=j.proposal_id
-        and p.user_id=j.user_id
-        and p.status='approved'
-        and p.job_id=j.id
-        and p.action_type='assign_task'
-        and p.target_task_id=j.task_id
-        and p.payload=j.input_payload
-        and encode(extensions.digest(convert_to(p.payload::text,'UTF8'),'sha256'),'hex')=p.binding_hash
-    )
+    and public.has_valid_approved_bot_assignment_proposal(j.id)
   returning j.*;
 end;
 $function$;
@@ -111,18 +128,7 @@ begin
         j.action_type is distinct from 'assign_task'
         or (
         j.proposal_id is not null
-        and exists (
-          select 1
-          from public.bot_proposals p
-          where p.id=j.proposal_id
-            and p.user_id=j.user_id
-            and p.status='approved'
-            and p.job_id=j.id
-            and p.action_type='assign_task'
-            and p.target_task_id=j.task_id
-            and p.payload=j.input_payload
-            and encode(extensions.digest(convert_to(p.payload::text,'UTF8'),'sha256'),'hex')=p.binding_hash
-        )
+        and public.has_valid_approved_bot_assignment_proposal(j.id)
       )
       )
     )
@@ -165,18 +171,7 @@ begin
         j.action_type is distinct from 'assign_task'
         or (
           j.proposal_id is not null
-        and exists (
-          select 1
-          from public.bot_proposals p
-          where p.id=j.proposal_id
-            and p.user_id=j.user_id
-            and p.status='approved'
-            and p.job_id=j.id
-            and p.action_type='assign_task'
-            and p.target_task_id=j.task_id
-            and p.payload=j.input_payload
-            and encode(extensions.digest(convert_to(p.payload::text,'UTF8'),'sha256'),'hex')=p.binding_hash
-        )
+        and public.has_valid_approved_bot_assignment_proposal(j.id)
         )
       )
     )
@@ -234,18 +229,7 @@ begin
     and approval_required=true
     and approval_status='approved'
     and proposal_id is not null
-    and exists (
-      select 1
-      from public.bot_proposals p
-      where p.id=bot_jobs.proposal_id
-        and p.user_id=bot_jobs.user_id
-        and p.status='approved'
-        and p.job_id=bot_jobs.id
-        and p.action_type='assign_task'
-        and p.target_task_id=bot_jobs.task_id
-        and p.payload=bot_jobs.input_payload
-        and encode(extensions.digest(convert_to(p.payload::text,'UTF8'),'sha256'),'hex')=p.binding_hash
-    )
+    and public.has_valid_approved_bot_assignment_proposal(bot_jobs.id)
   for update;
 
   if not found then
@@ -325,6 +309,9 @@ begin
   );
 end;
 $function$;
+
+revoke all on function public.has_valid_approved_bot_assignment_proposal(uuid) from public,anon,authenticated;
+grant execute on function public.has_valid_approved_bot_assignment_proposal(uuid) to service_role;
 
 revoke all on function public.request_bot_task_assignment(uuid,uuid,text) from public,anon,authenticated;
 revoke all on function public.claim_bot_job_by_id(uuid,uuid,text) from public,anon,authenticated;
