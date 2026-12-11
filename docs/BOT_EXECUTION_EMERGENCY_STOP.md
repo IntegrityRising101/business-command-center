@@ -5,7 +5,7 @@ The Emergency Stop is owner-scoped and enforced in PostgreSQL, not just in the b
 
 ## Enforcement
 - A per-owner control row defaults to running when no stop row exists.
-- A database trigger rejects new action jobs, claims into `working`, and action completions while stopped.
+- A database trigger rejects every new bot-job insert (including report/workspace jobs and saved drafts), lifecycle transitions into `queued`, `retry_wait`, `working`, or `completed`, and job-kind changes while stopped.
 - The request, exact-job claim, general worker claim, and assignment-completion RPCs all serialize on the same owner advisory lock and re-check the stop state.
 - Stop/resume changes are written to a private audit table.
 - The control and audit tables have RLS enabled and no direct browser grants. Only service-role RPCs can read or change them.
@@ -13,7 +13,7 @@ The Emergency Stop is owner-scoped and enforced in PostgreSQL, not just in the b
 
 ## Validation still required
 1. Confirm the stop button updates the persisted owner control.
-2. Confirm action request, exact claim, general claim, and completion are rejected while stopped.
+2. Confirm report/workspace job inserts, saved-draft inserts, action requests, exact claims, general claims, and completion transitions are rejected while stopped.
 3. Confirm another owner remains unaffected.
 4. Confirm resume works only through the authenticated owner endpoint.
 5. Confirm every stop/resume event appears in the audit table.
