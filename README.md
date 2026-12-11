@@ -72,7 +72,7 @@ The application uses [Supabase](https://supabase.com/) for authentication and co
 ## Run locally
 1. Install [Node.js](https://nodejs.org/).
 2. Clone this repository and open its folder in a terminal.
-3. Install dependencies with npm install.
+3. Install dependencies with npm ci.
 4. Create a .env.local file with VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY.
 5. Run npm run dev and open the local URL printed by Vite.
 
