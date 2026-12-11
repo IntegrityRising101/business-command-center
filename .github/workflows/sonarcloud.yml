@@ -38,3 +38,4 @@ jobs:
           args: >
             -Dsonar.organization=integrityrising101
             -Dsonar.projectKey=IntegrityRising101_business-command-center
+            -Dsonar.coverage.exclusions=**/supabase/migrations/**,**/supabase/tests/**
