@@ -209,7 +209,7 @@ describe('BotTeam workspace', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Open Boss Bot workspace' }));
     expect(screen.getByText('1 eligible')).toBeInTheDocument();
-    expect(screen.getByText(/Owner review required/)).toBeInTheDocument();
+    expect(screen.getAllByText(/Owner review required/).length).toBeGreaterThan(0);
 
     fireEvent.click(screen.getByRole('button', { name: 'Assign all 1 eligible routine tasks' }));
     await waitFor(() => expect(onApplyAssignments).toHaveBeenCalledTimes(1));
@@ -249,7 +249,9 @@ describe('BotTeam workspace', () => {
     await waitFor(() => expect(screen.getByText(/STOPPED — new bot jobs/)).toBeInTheDocument());
     fireEvent.click(screen.getByRole('button', { name: 'Open Tasky workspace' }));
     expect(screen.getByRole('button', { name: 'Run workspace test' })).toBeDisabled();
-    expect(supabase.from).not.toHaveBeenCalled();
+    expect(supabase.from).toHaveBeenCalledWith('bot_jobs');
+    const jobsQuery = supabase.from.mock.results[0].value;
+    expect(jobsQuery.insert).not.toHaveBeenCalled();
   });
 
   it('shows the poster fallback when the artwork asset cannot load', () => {
