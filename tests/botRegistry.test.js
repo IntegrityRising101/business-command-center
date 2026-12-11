@@ -42,3 +42,21 @@ test('unknown bot names are not accepted as specialist workspaces', () => {
   assert.equal(isRegisteredBot('Security & Policy Monitor'), true);
   assert.equal(isRegisteredBot('Unknown Bot'), false);
 });
+
+test('chat CORS is restricted to known application origins', async () => {
+  const edge = await readFile(new URL('../supabase/functions/integrity-bot-chat/index.ts', import.meta.url), 'utf8');
+  assert.doesNotMatch(edge, /Access-Control-Allow-Origin["']?\s*[:=]\s*["']\*/);
+  assert.match(edge, /https:\/\/integrityrising101\.github\.io/);
+  assert.match(edge, /localhost\|127/);
+});
+
+test('Emergency Stop migration covers inserts and execution lifecycle transitions', async () => {
+  const migration = await readFile(
+    new URL('../supabase/migrations/20261210010000_enforce_emergency_stop_for_all_bot_jobs.sql', import.meta.url),
+    'utf8',
+  );
+  assert.match(migration, /before insert or update of status, job_kind/);
+  assert.match(migration, /tg_op = 'INSERT'/);
+  assert.match(migration, /pg_advisory_xact_lock/);
+  assert.match(migration, /Bot execution is stopped/);
+});

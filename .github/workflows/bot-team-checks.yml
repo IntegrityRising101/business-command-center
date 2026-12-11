@@ -22,6 +22,6 @@ jobs:
       - name: Install dependencies
         run: npm install
       - name: Run bot registry tests
-        run: npm test
+        run: npm run test:coverage
       - name: Build application
         run: npm run build
