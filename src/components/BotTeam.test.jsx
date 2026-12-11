@@ -215,7 +215,7 @@ describe('BotTeam workspace', () => {
     await waitFor(() => expect(onApplyAssignments).toHaveBeenCalledTimes(1));
     expect(onApplyAssignments.mock.calls[0][0]).toHaveLength(1);
     expect(onApplyAssignments.mock.calls[0][0][0].task.id).toBe('routine');
-    expect(await screen.findByText(/1 routine task assignment\(s\) saved/)).toBeInTheDocument();
+    expect(await screen.findByText('Organize routine notes assigned to Tasky.')).toBeInTheDocument();
   });
 
   it('creates an editable Maily email draft without sending it', () => {
