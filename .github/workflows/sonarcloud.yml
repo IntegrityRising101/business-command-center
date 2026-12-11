@@ -36,5 +36,5 @@ jobs:
         uses: "SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16"
         with:
           args: >
-            -Dsonar.organization=integrityrising101
-            -Dsonar.projectKey=integrityrising101_business-command-center
+            -Dsonar.organization=${{ steps.auth.outputs.organization }}
+            -Dsonar.projectKey=${{ steps.auth.outputs.project-key }}
