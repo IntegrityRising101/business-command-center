@@ -10,7 +10,7 @@ Last updated: November 29, 2026
 | Secretary Bot | Administrative Coordinator | Organizes incoming requests, meeting/working notes, information, and administrative follow-ups; turns requests into draft tasks for review; prepares verified completion reports and flags missing evidence. |
 | Tasky | Task Coordinator | Maintains task statuses, assignment follow-through, task edits, and task-board accuracy; coordinates with Boss Bot on assignment recommendations. |
 | Deadline Bot | Deadline Manager | Tracks due dates, overdue work, upcoming deadlines, missing dates, and deadline-risk alerts across open tasks. |
-| Doc Bot | Document Manager | Helps organize the Document Center, search and file documents, propose folder destinations, and track document-workflow issues. Respect owner approval for sensitive moves/sharing/deletion. |
+| Doc Bot | Document Manager & Academy Publisher | Organizes the Document Center, searches and files documents, proposes folder destinations, and prepares professionally branded Integrity Rising Academy workbooks and resource packets under the [Part 4 Workbook Publishing Standard](DOC_BOT_WORKBOOK_PUBLISHING_STANDARD.md). Respect owner approval for sensitive moves, sharing, deletion, publication, and permanent instruction changes. |
 | Scout | Researcher | Conducts requested research, gathers source links, summarizes findings, and records relevance/uncertainty for review. |
 | Brainy | Analyst | Analyzes saved task/project information, identifies gaps and patterns, and offers evidence-based recommendations. |
 | Maily | Email Assistant | Prepares and edits email drafts; never sends without explicit owner approval. |
