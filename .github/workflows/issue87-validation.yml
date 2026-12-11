@@ -30,7 +30,7 @@ jobs:
           node-version: "20"
 
       - name: Install frontend dependencies
-        run: npm install
+        run: npm ci
 
       - name: Build Business Command Center
         run: npm run build
