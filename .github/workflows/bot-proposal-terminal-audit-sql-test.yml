@@ -79,12 +79,6 @@ jobs:
             metadata jsonb not null default '{}'::jsonb,
             created_at timestamptz not null default now()
           );
-
-          create trigger bot_proposals_audit_decision
-            after update of status on public.bot_proposals
-            for each row
-            when (old.status is distinct from new.status)
-            execute function public.audit_bot_proposal_decision();
           SQL
 
       - name: Apply proposal terminal audit migration
@@ -93,6 +87,18 @@ jobs:
         run: |
           psql -h localhost -U postgres -d bcc_test -v ON_ERROR_STOP=1 \
             -f supabase/migrations/20261210130000_audit_bot_proposal_terminal_events.sql
+
+      - name: Attach proposal decision audit trigger
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d bcc_test -v ON_ERROR_STOP=1 <<'SQL'
+          create trigger bot_proposals_audit_decision
+            after update of status on public.bot_proposals
+            for each row
+            when (old.status is distinct from new.status)
+            execute function public.audit_bot_proposal_decision();
+          SQL
 
       - name: Run rollback-only proposal audit integration test
         env:
