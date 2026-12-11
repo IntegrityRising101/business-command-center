@@ -37,4 +37,4 @@ jobs:
         with:
           args: >
             -Dsonar.organization=integrityrising101
-            -Dsonar.projectKey=IntegrityRising101_business-command-center
+            -Dsonar.projectKey=integrityrising101_business-command-center
