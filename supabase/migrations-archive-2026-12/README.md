@@ -36,7 +36,7 @@ for the going-forward migration rule.
 | `20261121_task_due_dates.sql` | No same-name live migration | `tasks.due_date` almost certainly added live before the recorded history begins. |
 | `20261124_phase2_task_assignment.sql` | `20261128175559 enforce_owner_approval_for_tasks`, `20261128175635 use_invoker_rights_for_task_approval`, `20261129220517 atomic_bot_task_assignment` | Comments/flags may not match later live semantics. |
 | `20261124_task_completion_history.sql` | No same-name live migration | `tasks.completed_at` likely added live pre-history. |
-| `20261125_bot_chat_team_memory.sql` | **No live migration mentions bot chat/memory tables** | **Unverified / possibly missing.** Pending Christina's read-only checks for `bot_conversations`, `bot_messages`, `bot_memories`. Do not apply as-is; if genuinely missing and still wanted, write one fresh timestamped migration with only the reviewed pieces. |
+| `20261125_bot_chat_team_memory.sql` | **No live migration mentions bot chat/memory tables** | **Verified present live (2026-12-13).** Christina's read-only check confirmed `bot_conversations`, `bot_messages`, and `bot_memories` all exist in the live database (along with `bot_execution_control`, `bot_job_audit`, `task_step_activity`, and `task_steps`), even though no live migration name mentions them. Still do not re-apply this snapshot. |
 | `20261128_daily_log_entry_types.sql` | `20261128212301 daily_log_entry_types` | Exact name match, later live timestamp. Re-applying would replace the check constraint. |
 | `20261201090000_task_steps.sql` | `20261201141158 add_task_steps_dependencies_and_audit` | Same day, live ~5h later. Re-applying could regress live functions/triggers/policies. |
 | `20261201143000_restrict_task_step_audit_function.sql` | `20261201141217 restrict_task_step_audit_function` | Live 18 min earlier. |
@@ -45,13 +45,15 @@ for the going-forward migration rule.
 | `20261207110000_bot_job_execution_audit.sql` | Dec 7 live series `20261207055951`…`20261207060634` and `20261210183459 strengthen_execution_audit_integrity` | `bot_job_audit` shape unverified live. Re-applying risks replacing newer audit logic. |
 | `20261208110000_reconcile_bot_job_execution_audit.sql` | No live equivalent by name; possibly superseded by `20261210183459 strengthen_execution_audit_integrity` | **Unverified / possibly not fully in live DB.** Pending Christina's read-only checks of `bot_job_audit` columns and audit functions. Do not apply as-is. |
 
-## Still unverified (pending read-only checks)
+## Verification status
 
-- `20261125_bot_chat_team_memory.sql` — whether `bot_conversations`,
-  `bot_messages`, and `bot_memories` exist in the live database.
-- `20261208110000_reconcile_bot_job_execution_audit.sql` — the live shape of
-  `bot_job_audit` (legacy snapshot columns vs lifecycle columns) and which
-  audit functions exist.
-
-Until those checks are done, treat both as unknown — neither applied nor
-safely applicable in their archived form.
+- `20261125_bot_chat_team_memory.sql` — **verified present live
+  (2026-12-13).** Christina's read-only check confirmed all seven checked
+  tables exist in the live database: `bot_conversations`,
+  `bot_execution_control`, `bot_job_audit`, `bot_memories`, `bot_messages`,
+  `task_step_activity`, and `task_steps`.
+- `20261208110000_reconcile_bot_job_execution_audit.sql` — **still
+  unverified.** The live shape of `bot_job_audit` (legacy snapshot columns vs
+  lifecycle columns) and which audit functions exist are pending Christina's
+  read-only checks. Until then, treat this file as unknown — neither fully
+  applied nor safely applicable in its archived form.
