@@ -13,7 +13,9 @@ export default function BossBriefing({tasks=[],logs=[],onOpenTasks,onOpenBotTeam
   const overdue = open.filter(task => task.due_date && task.due_date < today).sort((a,b)=>a.due_date.localeCompare(b.due_date));
   const dueSoon = open.filter(task => task.due_date && task.due_date >= today).sort((a,b)=>a.due_date.localeCompare(b.due_date)).slice(0,5);
   const approval = open.filter(task => task.approval_required);
-  const unassigned = open.filter(task => !task.assigned_to);
+  const unassigned = open.filter(task => !String(task.assigned_to || '').trim());
+  const missingDue = open.filter(task => !task.due_date);
+  const doneMissingTimestamp = completed.filter(task => !task.completed_at);
   const topTasks = [...open].sort((a,b)=>{
     const rank = task => (task.due_date && task.due_date < today ? 0 : task.priority === 'high' ? 1 : task.due_date ? 2 : task.priority === 'medium' ? 3 : 4);
     return rank(a)-rank(b) || String(a.due_date||'9999').localeCompare(String(b.due_date||'9999'));
@@ -41,6 +43,8 @@ export default function BossBriefing({tasks=[],logs=[],onOpenTasks,onOpenBotTeam
       <article><small>Overdue</small><strong className={overdue.length?'attention-number':''}>{overdue.length}</strong></article>
       <article><small>Need owner approval</small><strong>{approval.length}</strong></article>
       <article><small>Unassigned</small><strong>{unassigned.length}</strong></article>
+      <article><small>Missing due dates</small><strong className={missingDue.length?'attention-number':''}>{missingDue.length}</strong></article>
+      <article><small>Done missing timestamp</small><strong className={doneMissingTimestamp.length?'attention-number':''}>{doneMissingTimestamp.length}</strong></article>
     </section>
     <section className="boss-briefing-grid">
       <article className="boss-briefing-panel">
@@ -65,7 +69,7 @@ export default function BossBriefing({tasks=[],logs=[],onOpenTasks,onOpenBotTeam
       <div className="boss-panel-heading"><div><p className="bot-kicker">PROGRESS COUNTS</p><h3>Wins & recent activity</h3></div><span className="boss-count">{completed.length} completed</span></div>
       <p className="boss-team-summary">{winsThisWeek.length} task{winsThisWeek.length===1?'':'s'} completed in the last 7 days.</p>
       {recentWins.length ? <ul className="boss-plain-list">{recentWins.map(task=><li key={task.id}><strong>🏆 {task.title}</strong><small>{task.category||'General'} · Completed {completionDate(task.completed_at)}</small></li>)}</ul> : <p className="boss-empty">Your next completed task will appear here with its saved completion date. Every step forward counts! ✨</p>}
-      <p className="boss-briefing-footnote">Completed today: {completedToday} task(s). Weekly wins are calculated from saved completion timestamps, not daily notes. This panel summarizes your saved workspace; it does not independently execute bot assignments.</p>
+      <p className="boss-briefing-footnote">Completed today: {completedToday} task(s). {missingDue.length} open task(s) have no due date; {doneMissingTimestamp.length} Done task(s) lack a completion timestamp. Weekly wins are calculated from saved completion timestamps, not daily notes. This panel summarizes your saved workspace; it does not independently execute bot assignments.</p>
     </section>
     <section className="boss-briefing-footer">
       <div><strong>Boss Bot's operating rule</strong><p>Recommendations and tracking only. Owner approval is required for sensitive changes, spending, external messages, permissions, and significant publishing or deployment.</p></div>
