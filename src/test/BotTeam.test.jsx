@@ -39,6 +39,12 @@ function openBot(name) {
   fireEvent.click(screen.getByRole('button', { name: 'Open ' + name + ' workspace' }))
 }
 
+async function runWorkspaceTest() {
+  const button = screen.getByRole('button', { name: 'Run workspace test' })
+  await waitFor(() => expect(button).toBeEnabled())
+  fireEvent.click(button)
+}
+
 describe('BotTeam workspaces', () => {
   beforeEach(() => {
     mocks.inserts.length = 0
@@ -60,8 +66,8 @@ describe('BotTeam workspaces', () => {
   it('fails closed when emergency-stop status cannot be verified', async () => {
     mocks.invoke.mockResolvedValue({ data: null, error: { message: 'control unavailable' } })
     render(<BotTeam tasks={sampleTasks} logs={[]} userId="owner-1" />)
-    await waitFor(() => expect(screen.getByText(/Emergency Stop status is unavailable/i)).toBeInTheDocument())
     openBot('Brainy')
+    await waitFor(() => expect(screen.getByText(/Emergency Stop status is unavailable/i)).toBeInTheDocument())
     expect(screen.getByRole('button', { name: 'Run workspace test' })).toBeDisabled()
     expect(mocks.inserts).toHaveLength(0)
   })
@@ -69,7 +75,7 @@ describe('BotTeam workspaces', () => {
   it('runs and saves a read-only workspace review as a bot job', async () => {
     render(<BotTeam tasks={sampleTasks} logs={[]} userId="owner-1" />)
     openBot('Brainy')
-    fireEvent.click(screen.getByRole('button', { name: 'Run workspace test' }))
+    await runWorkspaceTest()
     await waitFor(() => expect(screen.getByText(/completed its workspace review and saved the result/i)).toBeInTheDocument())
     expect(mocks.inserts[0]).toMatchObject({
       user_id: 'owner-1',
@@ -97,7 +103,9 @@ describe('BotTeam workspaces', () => {
     render(<BotTeam tasks={[{ id: 'routine-1', title: 'Organize routine notes', status: 'Planned', priority: 'low' }]} logs={[]} userId="owner-1" onApplyAssignments={onApplyAssignments} />)
     openBot('Boss Bot')
     expect(screen.getByText(/Owner approval stays in control/i)).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Assign' }))
+    const assignButton = screen.getByRole('button', { name: 'Assign' })
+    await waitFor(() => expect(assignButton).toBeEnabled())
+    fireEvent.click(assignButton)
     await waitFor(() => expect(onApplyAssignments).toHaveBeenCalledTimes(1))
   })
 
@@ -136,7 +144,7 @@ describe('BotTeam workspaces', () => {
     ]
     const { container } = render(<BotTeam tasks={tasks} logs={[{ id: 'win-2', text: '🏆 Completed a milestone', date: '2026-12-02' }]} userId="owner-1" />)
     openBot(botName)
-    fireEvent.click(screen.getByRole('button', { name: 'Run workspace test' }))
+    await runWorkspaceTest()
     await waitFor(() => expect(screen.getByText(botName + ' report')).toBeInTheDocument())
     expect(container.querySelector('.bot-run-report pre').textContent).toContain(reportHeading)
   })
