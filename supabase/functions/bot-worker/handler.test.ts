@@ -56,9 +56,11 @@ Deno.test("allowlist contains only read-only v1 handlers", () => {
 });
 
 Deno.test("idempotency key is stable per owner per day", () => {
-  assertEquals(
-    deadlineScanIdempotencyKey("user-1", "2026-12-15"),
-    "deadline-scan:user-1:2026-12-15",
-    "key",
+  const key = deadlineScanIdempotencyKey(
+    "11111111-1111-4111-8111-111111111111",
+    "2026-12-15",
   );
+  assertEquals(key, "deadline-scan:11111111-1111-4111-8111-111111111111:2026-12-15", "key");
+  // Live bot_jobs constraint: idempotency_key length must be 8-160.
+  if (key.length < 8 || key.length > 160) throw new Error(`key length ${key.length} outside 8-160`);
 });

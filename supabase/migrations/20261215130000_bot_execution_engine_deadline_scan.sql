@@ -1,13 +1,30 @@
 -- Bot Execution Engine, first slice: Deadline Bot `deadline_scan`
 -- + Boss verification job. Read-only handlers only.
 --
--- WARNING — LIVE SCHEMA UNCERTAINTY: public.bot_jobs DDL and several live RPC
--- definitions are not in this repo (live/repo histories diverged Nov-Dec 2026;
--- see supabase/migrations-archive-2026-12/README.md). This migration is
--- written defensively (add column if not exists, create or replace function)
--- against the archived design, but it must NOT be applied blind. Before
--- applying, run the read-only checks listed in docs/BOT_EXECUTION_ENGINE.md
--- and the PR body, and reconcile any differences deliberately.
+-- RECONCILED WITH LIVE SCHEMA 2026-12-15: Christina ran the six read-only
+-- checks in docs/BOT_EXECUTION_ENGINE.md against the live Business Command
+-- Center Supabase project. Confirmed: bot_jobs has every column this
+-- migration reads/writes (claim_token, lease_expires_at, worker_id,
+-- idempotency_key, input/output payloads, attempt counters); job_kind
+-- allows 'action' (both new job types use it); status allows queued /
+-- working / retry_wait / completed / failed; approval_status allows
+-- 'not_required' (used here, approval_required=false); priority 'medium';
+-- max_attempts 3 is within the live 1-5 check; idempotency keys
+-- ('deadline-scan:<uuid>:<date>' = 61 chars, 'boss-verify:<uuid>' = 48)
+-- satisfy the live 8-160 length check and no duplicate keys exist, so the
+-- unique index below can be created; titles/instructions/result/error stay
+-- within live length limits; input_payload and next_attempt_at (both
+-- NOT NULL live) are set on every insert, as are attempt_count/created_at/
+-- updated_at so nothing relies on unverified column defaults. Existing
+-- claim/stop RPCs are service_role-only, matching the grants below, and
+-- the emergency-stop + audit triggers on bot_jobs are present and enabled.
+-- tasks.due_date is a date; the handler compares YYYY-MM-DD strings, which
+-- is exact for that type. tasks.assigned_to is text, as the handler expects.
+--
+-- Remaining assumptions (not covered by the six checks): bot_execution_control
+-- has user_id/is_stopped (corroborated by the archived emergency-stop
+-- migration and repo SQL tests), bot_jobs.id has a default (every existing
+-- insert path relies on it), and completed tasks carry status 'Done'.
 --
 -- Nothing in this migration enables scheduling. The pg_cron block at the
 -- bottom is commented out on purpose.
@@ -21,9 +38,8 @@ alter table public.bot_jobs add column if not exists verified_by text;
 alter table public.bot_jobs add column if not exists verified_at timestamptz;
 alter table public.bot_jobs add column if not exists verification_payload jsonb;
 
--- Idempotency: one job per key. FAILS if live data already contains duplicate
--- non-null idempotency_key values — the pre-apply checks include a duplicate
--- scan so that is discovered before, not during, application.
+-- Idempotency: one job per key. Christina's 2026-12-15 duplicate scan
+-- returned 0 rows, so this unique index can be created on live data.
 create unique index if not exists bot_jobs_idempotency_key_unique
   on public.bot_jobs (idempotency_key)
   where idempotency_key is not null;
@@ -61,7 +77,8 @@ begin
   insert into public.bot_jobs (
     user_id, bot_name, title, instructions, status, priority, job_kind,
     action_type, input_payload, approval_required, approval_status,
-    max_attempts, idempotency_key, requested_by_bot, next_attempt_at
+    max_attempts, idempotency_key, requested_by_bot, next_attempt_at,
+    attempt_count, created_at, updated_at
   ) values (
     p_user_id, 'Deadline Bot',
     'Deadline scan for ' || v_date::text,
@@ -70,8 +87,9 @@ begin
     'queued', 'medium', 'action',
     'deadline_scan',
     pg_catalog.jsonb_build_object('scan_date', v_date, 'due_soon_days', 7),
-    false, 'approved',  -- read-only type, pre-approved by design; no per-job approval
-    3, v_key, coalesce(p_requested_by, 'Boss Bot'), pg_catalog.now()
+    false, 'not_required',  -- read-only type; no per-job approval by design
+    3, v_key, coalesce(p_requested_by, 'Boss Bot'), pg_catalog.now(),
+    0, pg_catalog.now(), pg_catalog.now()
   )
   on conflict (idempotency_key) where idempotency_key is not null do nothing
   returning * into v_job;
@@ -210,7 +228,8 @@ begin
     insert into public.bot_jobs (
       user_id, bot_name, title, instructions, status, priority, job_kind,
       action_type, input_payload, approval_required, approval_status,
-      max_attempts, idempotency_key, parent_job_id, requested_by_bot, next_attempt_at
+      max_attempts, idempotency_key, parent_job_id, requested_by_bot, next_attempt_at,
+      attempt_count, created_at, updated_at
     ) values (
       v_job.user_id, 'Boss Bot',
       'Verify deadline scan ' || v_job.id::text,
@@ -220,9 +239,10 @@ begin
       'boss_verify_deadline_scan',
       pg_catalog.jsonb_build_object('parent_job_id', v_job.id,
                                     'scan_date', v_job.input_payload -> 'scan_date'),
-      false, 'approved', 3,
+      false, 'not_required', 3,
       'boss-verify:' || v_job.id::text,
-      v_job.id, 'Deadline Bot', pg_catalog.now()
+      v_job.id, 'Deadline Bot', pg_catalog.now(),
+      0, pg_catalog.now(), pg_catalog.now()
     )
     on conflict (idempotency_key) where idempotency_key is not null do nothing
     returning id into v_child_id;
