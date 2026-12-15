@@ -57,6 +57,15 @@ describe('BotTeam workspaces', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'STOP ALL BOT EXECUTION' })).toBeEnabled())
   })
 
+  it('fails closed when emergency-stop status cannot be verified', async () => {
+    mocks.invoke.mockResolvedValue({ data: null, error: { message: 'control unavailable' } })
+    render(<BotTeam tasks={sampleTasks} logs={[]} userId="owner-1" />)
+    await waitFor(() => expect(screen.getByText(/Emergency Stop status is unavailable/i)).toBeInTheDocument())
+    openBot('Brainy')
+    expect(screen.getByRole('button', { name: 'Run workspace test' })).toBeDisabled()
+    expect(mocks.inserts).toHaveLength(0)
+  })
+
   it('runs and saves a read-only workspace review as a bot job', async () => {
     render(<BotTeam tasks={sampleTasks} logs={[]} userId="owner-1" />)
     openBot('Brainy')
