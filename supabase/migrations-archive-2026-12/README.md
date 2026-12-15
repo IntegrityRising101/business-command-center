@@ -42,8 +42,8 @@ for the going-forward migration rule.
 | `20261201143000_restrict_task_step_audit_function.sql` | `20261201141217 restrict_task_step_audit_function` | Live 18 min earlier. |
 | `20261201150000_preserve_task_step_audit_history.sql` | `20261201141324 preserve_task_step_audit_history` | Live 47 min earlier. |
 | `20261204040000_bot_execution_emergency_stop.sql` | `20261204080333 bot_execution_emergency_stop` | Same day, live ~4h later; claim/assignment functions also touched by Nov 29–30 and Dec 7 live migrations. **Highest regression risk if re-applied:** create-or-replace would overwrite newer live function definitions with this older snapshot. |
-| `20261207110000_bot_job_execution_audit.sql` | Dec 7 live series `20261207055951`…`20261207060634` and `20261210183459 strengthen_execution_audit_integrity` | `bot_job_audit` shape unverified live. Re-applying risks replacing newer audit logic. |
-| `20261208110000_reconcile_bot_job_execution_audit.sql` | No live equivalent by name; possibly superseded by `20261210183459 strengthen_execution_audit_integrity` | **Unverified / possibly not fully in live DB.** Pending Christina's read-only checks of `bot_job_audit` columns and audit functions. Do not apply as-is. |
+| `20261207110000_bot_job_execution_audit.sql` | Dec 7 live series `20261207055951`…`20261207060634` and `20261210183459 strengthen_execution_audit_integrity` | Live `bot_job_audit` verified 2026-12-13 with the legacy snapshot shape (see Verification status). Re-applying risks replacing newer audit logic. |
+| `20261208110000_reconcile_bot_job_execution_audit.sql` | No live equivalent by name; possibly superseded by `20261210183459 strengthen_execution_audit_integrity` | **Verified NOT applied live (2026-12-13).** Live `bot_job_audit` has the legacy snapshot columns and no lifecycle columns. If the lifecycle design is still wanted, write it as one fresh, reviewed, properly timestamped migration — do not apply this archived file as-is. |
 
 ## Verification status
 
@@ -52,8 +52,13 @@ for the going-forward migration rule.
   tables exist in the live database: `bot_conversations`,
   `bot_execution_control`, `bot_job_audit`, `bot_memories`, `bot_messages`,
   `task_step_activity`, and `task_steps`.
-- `20261208110000_reconcile_bot_job_execution_audit.sql` — **still
-  unverified.** The live shape of `bot_job_audit` (legacy snapshot columns vs
-  lifecycle columns) and which audit functions exist are pending Christina's
-  read-only checks. Until then, treat this file as unknown — neither fully
-  applied nor safely applicable in its archived form.
+- `20261208110000_reconcile_bot_job_execution_audit.sql` — **verified NOT
+  applied live (2026-12-13).** Christina's read-only column check showed the
+  live `bot_job_audit` table has exactly these columns, in order: `id`,
+  `job_id`, `user_id`, `event_type`, `actor_type`, `actor_id`,
+  `before_snapshot`, `after_snapshot`, `metadata`, `created_at`. That is the
+  legacy snapshot shape, with no lifecycle columns, so this reconcile file
+  has not been applied to the live database. If the lifecycle audit design
+  is still wanted later, implement it as one fresh, reviewed migration with
+  a full 14-digit timestamp — never by re-applying this archived snapshot
+  as-is.
