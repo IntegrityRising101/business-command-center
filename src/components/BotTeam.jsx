@@ -38,10 +38,10 @@ export default function BotTeam({tasks=[],logs=[],userId,onOpenTasks,onAddLog,on
  const [executionStopped,setExecutionStopped]=useState(false);
  const [executionControlReady,setExecutionControlReady]=useState(false);
  const [executionStopBusy,setExecutionStopBusy]=useState(false);
- useEffect(()=>{if(!userId){setExecutionControlReady(false);return;}let active=true;supabase.functions.invoke('bot-execution-control',{body:{action:'status'}}).then(({data,error})=>{if(!active)return;if(error||!data?.control){setExecutionControlReady(false);setMessage('Emergency Stop status is unavailable. Server-side execution remains protected by database controls.');return;}setExecutionStopped(!!data.control.is_stopped);setExecutionControlReady(true);});return()=>{active=false;};},[userId]);
+ useEffect(()=>{if(!userId){setExecutionControlReady(false);return;}let active=true;supabase.functions.invoke('bot-execution-control',{body:{action:'status'}}).then(({data,error})=>{if(!active)return;if(error||!data?.control){setExecutionControlReady(false);setMessage('Emergency Stop status is unavailable. Server-side execution remains protected by database controls.');return;}setExecutionStopped(!!data.control.is_stopped);setExecutionControlReady(true);}).catch(()=>{if(active){setExecutionControlReady(false);setMessage('Emergency Stop status is unavailable. Server-side execution remains protected by database controls.');}});return()=>{active=false;};},[userId]);
  const changeExecutionStop=async()=>{if(!userId||executionStopBusy)return;setExecutionStopBusy(true);const action=executionStopped?'resume':'stop';try{const {data,error}=await supabase.functions.invoke('bot-execution-control',{body:{action,reason:action==='stop'?'Owner activated the Business Command Center Emergency Stop.':null}});if(error||!data?.ok||!data?.control)throw new Error(data?.error||error?.message||'The execution control could not be saved.');setExecutionStopped(!!data.control.is_stopped);setExecutionControlReady(true);setMessage(action==='stop'?'Emergency Stop is active. Bot execution is blocked server-side.':'Emergency Stop released. Owner-approved execution may resume.');}catch(error){setMessage(String(error?.message||'Emergency Stop update failed.'));}finally{setExecutionStopBusy(false);}};
 
- useEffect(()=>{if(!userId)return;let active=true;supabase.from('bot_jobs').select('id,bot_name,title,status,result,error,created_at,completed_at').eq('user_id',userId).order('created_at',{ascending:false}).limit(12).then(({data,error})=>{if(active&&!error)setRecentJobs(data||[]);});return()=>{active=false;};},[userId]);
+ useEffect(()=>{if(!userId)return;let active=true;supabase.from('bot_jobs').select('id,bot_name,title,status,result,error,created_at,completed_at').eq('user_id',userId).order('created_at',{ascending:false}).limit(12).then(({data,error})=>{if(active&&!error)setRecentJobs(data||[]);}).catch(()=>{if(active)setMessage('Recent bot job history could not be loaded. You can still run a new workspace test.');});return()=>{active=false;};},[userId]);
  useEffect(()=>()=>{if('speechSynthesis' in window)window.speechSynthesis.cancel();},[selectedBot]);
  const open=tasks.filter(isOpen);
  const done=tasks.filter(t=>t.status==='Done');
@@ -52,19 +52,20 @@ export default function BotTeam({tasks=[],logs=[],userId,onOpenTasks,onAddLog,on
  const approvalNeeded=open.filter(t=>t.approval_required).length;
 
  const getAssigned=bot=>{
-   const explicit=tasks.filter(t=>t.assigned_to===bot.name);
-   if(explicit.length)return explicit;
-   if(bot.name==='Boss Bot'||bot.name==='Program Manager Bot')return tasks.filter(t=>bot.name==='Boss Bot'||includes(t,/app|software|code|github|supabase|deploy|bug|test|release/i));
+   // Workspace counts must match each bot's report scope, not just explicit task assignments.
+   if(bot.name==='Boss Bot')return tasks;
    if(bot.name==='Tasky')return open;
    if(bot.name==='Deadline Bot')return tasks;
    if(bot.name==='Doc Bot')return tasks.filter(t=>includes(t,/document|media|file|drive|book|publish|workbook|pdf/i));
    if(bot.name==='Scout')return tasks.filter(t=>includes(t,/research|resource|marketing|funding|prospect|partner|opportunity/i));
    if(bot.name==='Brainy')return tasks;
    if(bot.name==='Maily')return tasks.filter(t=>includes(t,/email|gmail|outreach|customer/i));
+   if(bot.name==='Cheer Bot')return done;
+   if(bot.name==='Program Manager Bot')return tasks.filter(t=>includes(t,/app|software|code|github|supabase|deploy|bug|test|release|edge function|workflow|security checklist/i));
    if(bot.name==='Build Secretary')return tasks.filter(t=>includes(t,/build|meeting|agenda|minutes|decision|action item|follow.?up|status report|milestone|release|launch|documentation/i));
    if(bot.name==='Secretary Bot')return tasks;
    if(bot.name==='Security & Policy Monitor')return tasks.filter(t=>includes(t,/security|privacy|permission|access control|authentication|auth|secret|credential|backup|recovery|policy|terms|compliance|row.level security|rls|database isolation/i));
-   return done;
+   return tasks.filter(t=>t.assigned_to===bot.name);
  };
 
  const buildReport=bot=>{
@@ -103,8 +104,9 @@ export default function BotTeam({tasks=[],logs=[],userId,onOpenTasks,onAddLog,on
       lines=['RESEARCH QUEUE PREPARED',`Related tasks: ${research.length} · Open: ${research.filter(isOpen).length}`,'For each research task, collect:','• Source name and direct link','• Date checked and key finding','• Price or free-plan limits, if relevant','• Why it may help Integrity Rising','• Recommended next step','This test prepares the research plan; it has not fetched or verified external sources.'];break;
     }
     case 'Brainy': {
-      const categories=[...new Set(tasks.map(t=>t.category||'General'))];
-      const summary=categories.map(c=>`${c}: ${tasks.filter(t=>(t.category||'General')===c&&isOpen(t)).length} open`);
+      const categoryOf=t=>String(t.category||'General').trim()||'General';
+      const categories=[...new Set(tasks.map(categoryOf))].sort((a,b)=>a.localeCompare(b));
+      const summary=categories.map(c=>`${c}: ${tasks.filter(t=>categoryOf(t)===c&&isOpen(t)).length} open`);
       lines=['WORKSPACE ANALYSIS',`Total tasks: ${tasks.length} · Open: ${open.length} · Completed: ${done.length}`,`Open tasks missing an owner: ${open.filter(t=>!t.assigned_to).length} · Missing a due date: ${open.filter(t=>!t.due_date).length}`,'Scope: all open tasks on the Task Board.','Open work by project:',...(summary.length?summary:['No project categories yet.']),'Recommendation: resolve overdue and unassigned high-priority tasks before adding more projects.','This analysis uses only saved task-board data; it is not market or competitor research.'];break;
     }
     case 'Maily': {
@@ -218,8 +220,9 @@ export default function BotTeam({tasks=[],logs=[],userId,onOpenTasks,onAddLog,on
  });
  const bossRecommendations=selectedBot?.name==='Boss Bot'?getBossRecommendations():[];
  const eligibleBossRecommendations=bossRecommendations.filter(item=>!item.blocked&&item.bot);
- const applySafeAssignments=async()=>{if(!onApplyAssignments||!eligibleBossRecommendations.length)return;setMessage('Boss Bot is saving eligible routine assignments…');const results=await onApplyAssignments(eligibleBossRecommendations);const succeeded=results.filter(item=>item.ok).length;const failed=results.length-succeeded;setMessage(succeeded+' routine task assignment(s) saved.'+(failed?' '+failed+' task(s) were skipped and remain for review.':''));};
+ const applySafeAssignments=async()=>{if(!executionControlReady||executionStopped||!onApplyAssignments||!eligibleBossRecommendations.length)return;setMessage('Boss Bot is saving eligible routine assignments…');const results=await onApplyAssignments(eligibleBossRecommendations);const succeeded=results.filter(item=>item.ok).length;const failed=results.length-succeeded;setMessage(succeeded+' routine task assignment(s) saved.'+(failed?' '+failed+' task(s) were skipped and remain for review.':''));};
  const runBot=async bot=>{
+   if(!executionControlReady){setMessage('Emergency Stop status has not been verified. Bot jobs are blocked until the server control can be checked.');return;}
    if(executionStopped){setMessage('Emergency Stop is active. Bot jobs cannot be started.');return;}
 
    if(!userId){setMessage('Sign in before running and saving bot jobs.');return;}
@@ -227,7 +230,7 @@ export default function BotTeam({tasks=[],logs=[],userId,onOpenTasks,onAddLog,on
    let jobId=null;
    try{
      const title=`${bot.name} — workspace review`;
-     const {data:job,error:createError}=await supabase.from('bot_jobs').insert({user_id:userId,bot_name:bot.name,title,instructions:`Run the ${bot.name} rule-based workspace review against the owner's currently loaded task and activity data. Do not change tasks, permissions, files, send messages, or spend money.`,status:'queued',priority:'medium'}).select('id').single();
+     const {data:job,error:createError}=await supabase.from('bot_jobs').insert({user_id:userId,bot_name:bot.name,title,instructions:`Run the ${bot.name} rule-based workspace review against the owner's currently loaded task and activity data. Do not change tasks, permissions, files, send messages, or spend money.`,job_kind:'workspace_review',action_type:null,approval_required:false,approval_status:'not_required',status:'queued',priority:'medium'}).select('id').single();
      if(createError)throw createError;
      jobId=job.id;
      const {error:startError}=await supabase.from('bot_jobs').update({status:'working',started_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq('id',jobId).eq('user_id',userId);
@@ -261,7 +264,24 @@ export default function BotTeam({tasks=[],logs=[],userId,onOpenTasks,onAddLog,on
  const makeDraft=()=>{
    const recipient=draftRecipient.trim()||'there';
    const body=`Subject: A quick introduction to Integrity Rising\n\nHello ${recipient},\n\nI’m reaching out to introduce Integrity Rising, a community and learning platform focused on personal growth, accountability, leadership, and helping people move forward with purpose.\n\n${draftPurpose.trim()||'I would love to connect and explore whether there may be a helpful opportunity to work together.'}\n\nIf this sounds relevant, I’d be glad to share more information or learn about your work.\n\nThank you,\nChristina\nIntegrity Rising\nUnited by Truth, Driven by Purpose`;
-   setDraft(body);setMessage('Maily prepared an editable draft. Nothing was sent.');
+   setDraft(body);setMessage('Maily prepared an editable draft. Save it to Bot Job Center when ready. Nothing was sent.');
+ };
+ const saveDraft=async()=>{
+   if(!userId||!draft.trim())return;
+   setJobBusy(true);
+   try{
+     const now=new Date().toISOString();
+     const {data,error}=await supabase.from('bot_jobs').insert({
+       user_id:userId,bot_name:'Maily',title:'Maily — saved email draft',
+       instructions:'Owner-reviewable email draft. This record is not an email send and has no external recipient action.',
+       job_kind:'workspace_review',action_type:null,approval_required:false,approval_status:'not_required',
+       status:'completed',priority:'medium',result:draft,completed_at:now
+     }).select('id,bot_name,title,status,result,error,created_at,completed_at').single();
+     if(error)throw error;
+     setRecentJobs(current=>[data,...current].slice(0,12));
+     setMessage('Maily draft saved to Bot Job Center. It has not been sent.');
+   }catch(error){setMessage('Maily draft could not be saved: '+String(error?.message||'Unknown error'));}
+   finally{setJobBusy(false);}
  };
  const copyDraft=async()=>{
    try{await navigator.clipboard.writeText(draft);setMessage('Draft copied. It has not been sent.')}
@@ -300,12 +320,12 @@ export default function BotTeam({tasks=[],logs=[],userId,onOpenTasks,onAddLog,on
    {selectedBot.name==='Boss Bot'&&<section className="boss-assignment-panel">
     <div className="boss-assignment-heading"><div><p className="bot-kicker">ASSIGNMENT COORDINATION</p><h3>Boss Bot's task recommendations</h3><p>Review suggested helpers for open, unassigned work. Existing assignments are never changed.</p></div><span className="boss-assignment-count">{eligibleBossRecommendations.length} eligible</span></div>
     <div className="boss-assignment-guardrail"><strong>Owner approval stays in control.</strong> Tasks already flagged for approval and sensitive work (security, privacy, permissions, database/schema, spending, external messages, publishing, or deployment) are held for your decision.</div>
-    {bossRecommendations.length?<div className="boss-recommendation-list">{bossRecommendations.map(item=><article className="boss-recommendation" key={item.task.id}><div className="boss-recommendation-main"><strong>{item.task.title}</strong><small>{item.task.category||'General'} · {item.task.priority||'normal'} priority{item.task.due_date?' · Due '+item.task.due_date:''}</small><p>{item.blocked?'🔒 Owner review required — '+item.reason:'Suggested: '+item.bot+' — '+item.reason}</p></div>{!item.blocked&&<button type="button" className="gold" disabled={!onApplyAssignments||executionStopped} onClick={async()=>{setMessage('Saving assignment…');const result=await onApplyAssignments([item]);setMessage(result.some(x=>x.ok)?item.task.title+' assigned to '+item.bot+'.':'No change made. '+(result[0]?.error||''));}}>Assign</button>}</article>)}</div>:<p className="bot-no-assignments">No unassigned open tasks need a recommendation. 🎉</p>}
-    {eligibleBossRecommendations.length>1&&<button type="button" className="gold boss-assign-all" disabled={!onApplyAssignments||executionStopped} onClick={applySafeAssignments}>Assign all {eligibleBossRecommendations.length} eligible routine tasks</button>}
+    {bossRecommendations.length?<div className="boss-recommendation-list">{bossRecommendations.map(item=><article className="boss-recommendation" key={item.task.id}><div className="boss-recommendation-main"><strong>{item.task.title}</strong><small>{item.task.category||'General'} · {item.task.priority||'normal'} priority{item.task.due_date?' · Due '+item.task.due_date:''}</small><p>{item.blocked?'🔒 Owner review required — '+item.reason:'Suggested: '+item.bot+' — '+item.reason}</p></div>{!item.blocked&&<button type="button" className="gold" disabled={!executionControlReady||!onApplyAssignments||executionStopped} onClick={async()=>{setMessage('Saving assignment…');const result=await onApplyAssignments([item]);setMessage(result.some(x=>x.ok)?item.task.title+' assigned to '+item.bot+'.':'No change made. '+(result[0]?.error||''));}}>Assign</button>}</article>)}</div>:<p className="bot-no-assignments">No unassigned open tasks need a recommendation. 🎉</p>}
+    {eligibleBossRecommendations.length>1&&<button type="button" className="gold boss-assign-all" disabled={!executionControlReady||!onApplyAssignments||executionStopped} onClick={applySafeAssignments}>Assign all {eligibleBossRecommendations.length} eligible routine tasks</button>}
     <small className="boss-assignment-note">Assignments update only the selected task's Assigned To field. They do not start work, change status, alter due dates, or grant execution permissions.</small>
    </section>}
-   {selectedBot.name==='Maily'&&<div className="bot-test-panel"><h3>Draft a test email</h3><label>Recipient name (optional)<input value={draftRecipient} onChange={e=>setDraftRecipient(e.target.value)} placeholder="Name or organization"/></label><label>Purpose<textarea rows="2" value={draftPurpose} onChange={e=>setDraftPurpose(e.target.value)}/></label><button type="button" className="gold" onClick={makeDraft}>Create email draft</button>{draft&&<><label>Editable draft<textarea rows="12" value={draft} onChange={e=>setDraft(e.target.value)}/></label><button type="button" onClick={copyDraft}>Copy draft</button></>}</div>}
-   <div className="bot-workspace-actions"><button type="button" disabled={jobBusy||executionStopped} onClick={()=>runBot(selectedBot)}>{jobBusy?'Running and saving…':'Run workspace test'}</button><button type="button" onClick={()=>{setSelectedBot(null);onOpenTasks?.()}}>Open task board</button><button type="button" className="gold" onClick={()=>setSelectedBot(null)}>Close</button></div>
+   {selectedBot.name==='Maily'&&<div className="bot-test-panel"><h3>Draft a test email</h3><label>Recipient name (optional)<input value={draftRecipient} onChange={e=>setDraftRecipient(e.target.value)} placeholder="Name or organization"/></label><label>Purpose<textarea rows="2" value={draftPurpose} onChange={e=>setDraftPurpose(e.target.value)}/></label><button type="button" className="gold" onClick={makeDraft}>Create email draft</button>{draft&&<><label>Editable draft<textarea rows="12" value={draft} onChange={e=>setDraft(e.target.value)}/></label><div className="bot-draft-actions"><button type="button" onClick={copyDraft}>Copy draft</button><button type="button" className="gold" disabled={jobBusy} onClick={saveDraft}>{jobBusy?'Saving…':'Save draft to Bot Job Center'}</button></div></>}</div>}
+   <div className="bot-workspace-actions"><button type="button" disabled={jobBusy||!executionControlReady||executionStopped} onClick={()=>runBot(selectedBot)}>{jobBusy?'Running and saving…':'Run workspace test'}</button><button type="button" onClick={()=>{setSelectedBot(null);onOpenTasks?.()}}>Open task board</button><button type="button" className="gold" onClick={()=>setSelectedBot(null)}>Close</button></div>
    <div className="bot-voice-controls"><button type="button" onClick={speakBot}>🔊 Speak {selectedBot.name}</button><button type="button" onClick={stopBotVoice}>Stop voice</button><small aria-live="polite">{voiceMessage||'Voice plays only when you press Speak.'}</small></div>
    {report?.name===selectedBot.name&&<div className="bot-run-report"><div><strong>{selectedBot.name} report</strong><small>{report.at}</small></div><pre>{report.text}</pre></div>}
    {message&&<p className="bot-test-message" role="status">{message}</p>}
