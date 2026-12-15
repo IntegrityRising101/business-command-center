@@ -35,3 +35,4 @@ jobs:
         run: |
           deno check supabase/functions/bot-action-request/index.ts
           deno check supabase/functions/bot-execution-control/index.ts
+          deno check supabase/functions/bot-proposal-execute/index.ts
