@@ -1,18 +1,23 @@
-// Bot Execution Engine worker — first slice: Deadline Bot deadline_scan
-// plus Boss verification. Read-only handlers only; no publish/send/spend/
-// deploy/security action types exist in this worker.
+// Bot Execution Engine worker — Deadline Bot deadline_scan (read-only) and
+// Tasky tasky_execute_task (guarded status lifecycle + structured check),
+// each with Boss verification. No publish/send/spend/deploy/security
+// action types exist in this worker.
 //
 // Auth: every request must carry header `x-bot-worker-secret` matching the
 // BOT_WORKER_SECRET function secret. There is no browser/JWT path in v1;
 // Christina (or pg_cron/pg_net later) triggers it with the secret.
 // Manual triggers:
 //   POST { "action": "enqueue_deadline_scan", "user_id": "<owner uuid>", "scan_date": "YYYY-MM-DD"? }
+//   POST { "action": "enqueue_tasky_task", "user_id": "<owner uuid>", "task_id": "<task uuid>" }
 //   POST { "action": "run_queue", "batch": 5? }
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 import {
+  decideTaskyOutcome,
   isAllowedActionType,
   summarizeDeadlines,
   verifyDeadlineEvidence,
+  verifyTaskyEvidence,
+  type TaskCheck,
   type TaskRow,
 } from "./handler.ts";
 
@@ -60,6 +65,25 @@ Deno.serve(async (req) => {
     return json({ enqueued: data });
   }
 
+  if (body?.action === "enqueue_tasky_task") {
+    const userId = body?.user_id;
+    const taskId = body?.task_id;
+    const uuid = /^[0-9a-f-]{36}$/i;
+    if (typeof userId !== "string" || !uuid.test(userId) ||
+        typeof taskId !== "string" || !uuid.test(taskId)) {
+      return json({ error: "Invalid owner or task identifier." }, 400);
+    }
+    // Owner-approved enqueue is the approval (same model as assign_task);
+    // the RPC validates assignment/approval/stop and claim re-enforces it.
+    const { data, error } = await admin.rpc("enqueue_tasky_task", {
+      p_user_id: userId,
+      p_task_id: taskId,
+      p_requested_by: "Boss Bot",
+    });
+    if (error) return json({ error: String(error.message || "Enqueue failed.") }, 400);
+    return json({ enqueued: data });
+  }
+
   if (body?.action !== "run_queue") return json({ error: "Unknown action." }, 400);
 
   const batch = Math.min(Math.max(Number(body?.batch) || MAX_BATCH, 1), MAX_BATCH);
@@ -78,31 +102,84 @@ Deno.serve(async (req) => {
 
     try {
       if (!isAllowedActionType(job.action_type)) {
-        throw new Error(`Action type not allowlisted in worker v1: ${String(job.action_type)}`);
+        throw new Error(`Action type not allowlisted in worker: ${String(job.action_type)}`);
       }
       const now = new Date();
-      const scanDate = typeof job.input_payload?.scan_date === "string"
-        ? job.input_payload.scan_date
-        : now.toISOString().slice(0, 10);
-
-      const { data: tasks, error: taskError } = await admin
-        .from("tasks")
-        .select("id,title,status,priority,due_date,assigned_to")
-        .eq("user_id", job.user_id)
-        .neq("status", "Done")
-        .limit(1000);
-      if (taskError) throw new Error(String(taskError.message || "Task scan failed."));
-      const fresh = summarizeDeadlines((tasks ?? []) as TaskRow[], scanDate, now.toISOString());
-
+      const today = now.toISOString().slice(0, 10);
       let output: unknown;
       let resultText: string;
-      if (job.action_type === "deadline_scan") {
-        output = fresh;
+
+      if (job.action_type === "deadline_scan" || job.action_type === "boss_verify_deadline_scan") {
+        const scanDate = typeof job.input_payload?.scan_date === "string"
+          ? job.input_payload.scan_date
+          : today;
+        const { data: tasks, error: taskError } = await admin
+          .from("tasks")
+          .select("id,title,status,priority,due_date,assigned_to")
+          .eq("user_id", job.user_id)
+          .neq("status", "Done")
+          .limit(1000);
+        if (taskError) throw new Error(String(taskError.message || "Task scan failed."));
+        const fresh = summarizeDeadlines((tasks ?? []) as TaskRow[], scanDate, now.toISOString());
+        if (job.action_type === "deadline_scan") {
+          output = fresh;
+          resultText =
+            `Deadline scan complete: ${fresh.counts.overdue} overdue, ${fresh.counts.due_today} due today, ` +
+            `${fresh.counts.due_soon} due within 7 days, ${fresh.counts.undated} undated ` +
+            `(${fresh.counts.open} open tasks).`;
+        } else {
+          const parentId = job.parent_job_id ?? job.input_payload?.parent_job_id;
+          if (typeof parentId !== "string") throw new Error("Verification job has no parent job.");
+          const { data: parent, error: parentError } = await admin
+            .from("bot_jobs")
+            .select("id,output_payload,status")
+            .eq("id", parentId)
+            .eq("user_id", job.user_id)
+            .single();
+          if (parentError || !parent) throw new Error("Parent deadline_scan job not found.");
+          const verification = verifyDeadlineEvidence(parentId, parent.output_payload, fresh, now.toISOString());
+          output = verification;
+          resultText = verification.verified
+            ? "Boss verification passed: deadline evidence counts match a fresh scan."
+            : `Boss verification found mismatches: ${verification.mismatches.join("; ")}`;
+        }
+      } else if (job.action_type === "tasky_execute_task") {
+        const taskId = job.input_payload?.task_id ?? job.task_id;
+        if (typeof taskId !== "string") throw new Error("Tasky job has no task_id.");
+        const readCheck = async (): Promise<TaskCheck> => {
+          const { data, error } = await admin.rpc("tasky_task_check", {
+            p_user_id: job.user_id, p_task_id: taskId,
+          });
+          if (error || !data) throw new Error(String(error?.message || "Task check failed."));
+          return data as TaskCheck;
+        };
+        let check = await readCheck();
+        if (check.assigned_to !== "Tasky") {
+          throw new Error(`Task is assigned to ${check.assigned_to ?? "nobody"}, not Tasky.`);
+        }
+        const beforeStatus = check.status;
+        // Planned -> In Progress first (guarded RPC; no-op states refused there).
+        if (check.status === "Planned" || check.status === "Blocked") {
+          const { error } = await admin.rpc("tasky_update_task_status", {
+            p_user_id: job.user_id, p_task_id: taskId, p_new_status: "In Progress",
+          });
+          if (error) throw new Error(String(error.message || "Status update failed."));
+          check = await readCheck();
+        }
+        const evidence = decideTaskyOutcome(check, today, now.toISOString());
+        evidence.before_status = beforeStatus;
+        if (evidence.after_status !== check.status) {
+          const { error } = await admin.rpc("tasky_update_task_status", {
+            p_user_id: job.user_id, p_task_id: taskId, p_new_status: evidence.after_status,
+          });
+          if (error) throw new Error(String(error.message || "Status update failed."));
+        }
+        output = evidence;
         resultText =
-          `Deadline scan complete: ${fresh.counts.overdue} overdue, ${fresh.counts.due_today} due today, ` +
-          `${fresh.counts.due_soon} due within 7 days, ${fresh.counts.undated} undated ` +
-          `(${fresh.counts.open} open tasks).`;
-      } else {
+          `Tasky executed "${check.title}": ${beforeStatus} -> ${evidence.after_status}; ` +
+          `steps ${evidence.steps.done}/${evidence.steps.total} done, due ${evidence.due_state}` +
+          (evidence.blockers.length ? `; blockers: ${evidence.blockers.join("; ")}` : "") + ".";
+      } else if (job.action_type === "boss_verify_tasky_task") {
         const parentId = job.parent_job_id ?? job.input_payload?.parent_job_id;
         if (typeof parentId !== "string") throw new Error("Verification job has no parent job.");
         const { data: parent, error: parentError } = await admin
@@ -111,12 +188,22 @@ Deno.serve(async (req) => {
           .eq("id", parentId)
           .eq("user_id", job.user_id)
           .single();
-        if (parentError || !parent) throw new Error("Parent deadline_scan job not found.");
-        const verification = verifyDeadlineEvidence(parentId, parent.output_payload, fresh, now.toISOString());
+        if (parentError || !parent) throw new Error("Parent tasky_execute_task job not found.");
+        const taskId = (parent.output_payload as any)?.task_id ?? job.input_payload?.task_id;
+        let freshCheck: TaskCheck | null = null;
+        if (typeof taskId === "string") {
+          const { data, error } = await admin.rpc("tasky_task_check", {
+            p_user_id: job.user_id, p_task_id: taskId,
+          });
+          if (!error && data) freshCheck = data as TaskCheck;
+        }
+        const verification = verifyTaskyEvidence(parentId, parent.output_payload, freshCheck, now.toISOString());
         output = verification;
         resultText = verification.verified
-          ? "Boss verification passed: deadline evidence counts match a fresh scan."
+          ? "Boss verification passed: task status and step counts match Tasky evidence."
           : `Boss verification found mismatches: ${verification.mismatches.join("; ")}`;
+      } else {
+        throw new Error(`Action type not allowlisted in worker: ${String(job.action_type)}`);
       }
 
       const { data: completed, error: completeError } = await admin.rpc("complete_bot_worker_job", {
