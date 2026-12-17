@@ -62,7 +62,7 @@ security definer
 set search_path to ''
 as $function$
 declare
-  v_date date := coalesce(p_scan_date, pg_catalog.current_date);
+  v_date date := coalesce(p_scan_date, CURRENT_DATE);
   v_key text := 'deadline-scan:' || p_user_id::text || ':' || v_date::text;
   v_job public.bot_jobs%rowtype;
   v_stopped boolean;
