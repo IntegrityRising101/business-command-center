@@ -1,4 +1,4 @@
-# Bot Execution Engine — first slice: Deadline Bot
+# Bot Execution Engine — Deadline Bot + Tasky slices
 
 **Heal. Reflect. Rise.** A bot saying it did something is not proof. This
 engine makes a bot *prove* it: every job is claimed with a lease, completed
@@ -69,9 +69,11 @@ but **commented out**. Enable it only after the manual loop is proven.
 ## What this does NOT do
 
 No publish, send, spend, deploy, or security-change handlers exist in the
-worker. The allowlist is two read-only types. Adding a handler later means
-adding it to the allowlist in `handler.ts`, the claim/complete RPCs, and
-this doc — deliberately, one type at a time, with its approval policy stated.
+worker. The Deadline slice allowlist was two read-only types; the Tasky
+slice (below) adds two more with its approval policy stated. Adding a
+handler later means adding it to the allowlist in `handler.ts`, the
+claim/complete/reaper RPCs, and this doc — deliberately, one type at a
+time, with its approval policy stated.
 
 ## Live schema checks — done 2026-12-15 ✅
 
@@ -151,3 +153,113 @@ The migration only adds columns, indexes, and new functions; it does not
 alter existing RPCs or data. To roll back: undeploy `bot-worker`, drop the
 five new functions and the two indexes, and (optionally) drop the five added
 columns. Existing assign-task and workspace-review paths are untouched.
+
+## Tasky slice (approved 2026-12-16, draft — not merged/deployed yet)
+
+Second slice on the same engine, following Christina's repair order and
+test: one test task assigned to Tasky → receipt → correct status moves →
+Boss report → audit log evidence.
+
+- **`tasky_execute_task`** — Tasky executes one already-assigned task:
+  structured task check (step counts total/done/open/blocked/overdue,
+  due-date state, blockers) plus guarded status lifecycle
+  `Planned → In Progress → Done` (Done only when all steps are Done or
+  there are no steps) or honestly `Blocked`/`In Progress` with named
+  blockers. Evidence lands in `output_payload`; result text summarizes
+  before/after status. Steps, notes, and due dates are never edited.
+- **`boss_verify_tasky_task`** — completing a Tasky job enqueues a Boss
+  child job. Boss re-reads the task fresh and checks `assigned_to='Tasky'`,
+  status equals evidence `after_status`, and step counts match. Exact
+  match → parent stamped `verified_by='Boss Bot'`. Drift → `verified=false`
+  with mismatches, parent not marked verified.
+- **Approval policy:** Tasky writes task status, so enqueue is
+  owner-approved — the secret holder's `enqueue_tasky_task` call is the
+  approval (same model as `assign_task`). Jobs insert
+  `approval_required=true, approval_status='approved'`; claim re-enforces
+  approval gating. Approval-flagged tasks are refused at enqueue unless
+  owner-approved. Emergency Stop blocks enqueue, claim, status update,
+  and completion. Audit via the existing `bot_jobs_execution_audit`
+  trigger; retry/dead-letter via the existing fail RPC.
+- **Idempotency:** one execution per task (`tasky-task:<task_id>`);
+  re-enqueue returns the existing job with `created:false`. One
+  verification per execution (`boss-verify-tasky:<job_id>`).
+- **Writes go through RPCs, not tables:** `tasky_update_task_status` is
+  the only write Tasky can make (assigned-to-Tasky only, allowed
+  transitions only, Done refused with open steps, stop re-checked).
+  `tasky_task_check` is the read path for Tasky and Boss. Service-role
+  SELECT grants for `tasks`/`bot_jobs`/`task_steps` are in the migration
+  up front.
+- **Allowlist:** four types now — `deadline_scan`,
+  `boss_verify_deadline_scan`, `tasky_execute_task`,
+  `boss_verify_tasky_task` — updated in all four places (`handler.ts`,
+  claim RPC, complete RPC + evidence branches, reaper RPC). Still no
+  publish/send/spend/deploy/security handlers.
+
+Pieces: migration
+`supabase/migrations/20261217040000_tasky_execute_task.sql`, worker
+dispatch + `enqueue_tasky_task` action in
+`supabase/functions/bot-worker/index.ts`, pure logic + tests in
+`handler.ts`/`handler.test.ts`.
+
+Manual trigger (secret holder only, after merge + deploy approval):
+
+```sh
+curl -X POST "$SUPABASE_URL/functions/v1/bot-worker" \
+  -H "x-bot-worker-secret: $BOT_WORKER_SECRET" -H "Content-Type: application/json" \
+  -d '{"action":"enqueue_tasky_task","user_id":"<owner uuid>","task_id":"<task uuid>"}'
+# then run_queue as above; scan/verify and tasky/verify finish in one run
+```
+
+### Schema checks — run live 2026-12-16, reconciled
+
+Christina ran all five checks against the live database on 2026-12-16
+evening. Results: all nine assignment/engine RPCs present, and the
+claim/complete/reaper signatures this migration replaces match live
+exactly; `tasks` has the approval columns (`approval_required`,
+`approval_status` in not_required/pending/approved/rejected,
+`owner_approved_by/at`), `updated_at`, and `completed_at`, with status
+constrained to Planned/In Progress/Blocked/Done; 78 tasks (Done 6,
+In Progress 40, Planned 32; 5 assigned to Tasky); live triggers include
+`tasks_require_owner_approval`,
+`tasks_prevent_completion_with_open_steps`, and
+`bot_jobs_execution_audit`; `bot_job_audit` is the legacy snapshot shape
+(no direct audit writes in this migration — the trigger records them).
+
+Reconciliation changes from those results: the approval gate mirrors the
+app exactly (`approval_status='approved'` AND
+`owner_approved_by`=owner AND `owner_approved_at` set) and is re-checked
+in `tasky_update_task_status`, not only at enqueue, so a revoked approval
+fails honestly instead of relying on the trigger; Done sets
+`completed_at` (cleared on non-Done) matching the app, so Completed Tasks
+and Boss Briefing count Tasky completions. Residual unknown:
+`task_steps` columns were not individually checked; the check RPC assumes
+`task_id/status/due_date`, which the app uses.
+
+### Schema checks to run before merging/applying this slice (read-only)
+
+1. Live assignment/engine RPCs exist + signatures:
+   `request_bot_task_assignment`, `claim_bot_job_by_id`,
+   `complete_bot_task_assignment`, `claim_next_bot_job`,
+   `claim_next_bot_worker_job`, `complete_bot_worker_job`,
+   `fail_bot_worker_job`, `reap_expired_bot_jobs` (proname + identity
+   arguments from `pg_proc`).
+2. `tasks` columns + check constraints (`information_schema.columns`,
+   `pg_constraint`) — confirm approval columns and status constraint.
+3. Task status values in use + count assigned to Tasky.
+4. Triggers on `tasks`/`bot_jobs`/`task_steps` (completion-with-open-steps
+   guard + audit triggers).
+5. `bot_job_audit` column shape (legacy snapshot columns).
+
+### Test-task proof (after merge/deploy approvals)
+
+Create a uniquely titled Planned test task → assign to Tasky in the app →
+enqueue twice (second returns same job, `created:false`) → `run_queue` →
+both jobs completed, Tasky job `verified_by='Boss Bot'`, task `Done` (or
+honestly In Progress/Blocked with blockers), audit rows for both jobs.
+Negative tests: Emergency Stop on → enqueue/run refused; task not assigned
+to Tasky → enqueue refused; open steps → not marked Done.
+
+Rollback: undeploy the updated worker, drop `enqueue_tasky_task`,
+`tasky_task_check`, `tasky_update_task_status`, and restore the
+claim/complete/reaper RPCs from the Deadline migration. No data is
+altered by the migration itself.
