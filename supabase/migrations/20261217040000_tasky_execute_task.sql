@@ -19,14 +19,20 @@
 -- refused unless the task shows owner approval. Emergency Stop blocks
 -- enqueue, claim, status update, and completion.
 --
--- Defensive against live-schema unknowns (schema checks in the PR must be
--- run before merge/apply): optional task columns (approval_required,
--- approval_status, owner_approved_by, owner_approved_at, updated_at) are
--- read via to_jsonb so missing columns cannot break the functions;
--- tasks.updated_at is only touched if the column exists. task_steps is
--- read only through the SECURITY DEFINER check RPC. Grants to
--- service_role are included up front (the 2026-12-16 tasks/bot_jobs
--- lesson), not discovered during the proof.
+-- Reconciled to Christina's live schema checks, 2026-12-16 evening:
+-- tasks approval columns + updated_at/completed_at exist (approval_status
+-- in not_required/pending/approved/rejected; status Planned/In Progress/
+-- Blocked/Done); claim/complete/reaper signatures replaced here match the
+-- live ones exactly; triggers tasks_require_owner_approval,
+-- tasks_prevent_completion_with_open_steps, bot_jobs_execution_audit are
+-- live, so the approval gate below mirrors the app (approval_status=
+-- 'approved' AND owner_approved_by=owner AND owner_approved_at set) and is
+-- re-checked at status-update time, not only enqueue. bot_job_audit is the
+-- legacy snapshot shape; this migration writes no audit rows directly (the
+-- trigger does). Done sets completed_at and non-Done clears it, matching
+-- the app. task_steps is read only through the SECURITY DEFINER check RPC.
+-- Grants to service_role are included up front (the 2026-12-16
+-- tasks/bot_jobs lesson), not discovered during the proof.
 --
 -- Nothing here enables scheduling. pg_cron stays commented out in the
 -- Deadline migration.
@@ -77,6 +83,7 @@ begin
   end if;
   if coalesce((v_task ->> 'approval_required')::boolean, false)
      and not (coalesce(v_task ->> 'approval_status', '') = 'approved'
+              and (v_task ->> 'owner_approved_by') = p_user_id::text
               and (v_task ->> 'owner_approved_at') is not null) then
     raise exception 'Task requires owner approval before Tasky can execute it';
   end if;
@@ -176,7 +183,6 @@ as $function$
 declare
   v_task public.tasks%rowtype;
   v_open_steps integer;
-  v_has_updated_at boolean;
 begin
   if p_new_status not in ('In Progress', 'Blocked', 'Done') then
     raise exception 'Tasky may only set In Progress, Blocked, or Done';
@@ -193,6 +199,15 @@ begin
   if v_task.assigned_to is distinct from 'Tasky' then
     raise exception 'Task is not assigned to Tasky';
   end if;
+  -- Re-check owner approval at write time (live tasks_require_owner_approval
+  -- trigger is the backstop; this gives the honest, specific failure if
+  -- approval was revoked between enqueue and execution).
+  if v_task.approval_required
+     and not (v_task.approval_status = 'approved'
+              and v_task.owner_approved_by = p_user_id
+              and v_task.owner_approved_at is not null) then
+    raise exception 'Task requires owner approval before Tasky can execute it';
+  end if;
   if not ((v_task.status in ('Planned', 'Blocked') and p_new_status = 'In Progress')
        or (v_task.status = 'In Progress' and p_new_status in ('Blocked', 'Done'))) then
     raise exception 'Transition % -> % is not allowed for Tasky', v_task.status, p_new_status;
@@ -205,16 +220,14 @@ begin
     end if;
   end if;
 
-  select exists (select 1 from information_schema.columns
-                 where table_schema = 'public' and table_name = 'tasks'
-                   and column_name = 'updated_at')
-    into v_has_updated_at;
-  if v_has_updated_at then
-    execute 'update public.tasks set status = $1, updated_at = pg_catalog.now() where id = $2'
-      using p_new_status, p_task_id;
-  else
-    update public.tasks set status = p_new_status where id = p_task_id;
-  end if;
+  -- completed_at mirrors the app: set on Done, cleared otherwise, so
+  -- Completed Tasks / Boss Briefing wins include Tasky completions.
+  update public.tasks
+    set status = p_new_status,
+        updated_at = pg_catalog.now(),
+        completed_at = case when p_new_status = 'Done'
+                            then pg_catalog.now() else null end
+    where id = p_task_id;
 
   return pg_catalog.jsonb_build_object(
     'task_id', p_task_id, 'before_status', v_task.status,

@@ -210,6 +210,31 @@ curl -X POST "$SUPABASE_URL/functions/v1/bot-worker" \
 # then run_queue as above; scan/verify and tasky/verify finish in one run
 ```
 
+### Schema checks — run live 2026-12-16, reconciled
+
+Christina ran all five checks against the live database on 2026-12-16
+evening. Results: all nine assignment/engine RPCs present, and the
+claim/complete/reaper signatures this migration replaces match live
+exactly; `tasks` has the approval columns (`approval_required`,
+`approval_status` in not_required/pending/approved/rejected,
+`owner_approved_by/at`), `updated_at`, and `completed_at`, with status
+constrained to Planned/In Progress/Blocked/Done; 78 tasks (Done 6,
+In Progress 40, Planned 32; 5 assigned to Tasky); live triggers include
+`tasks_require_owner_approval`,
+`tasks_prevent_completion_with_open_steps`, and
+`bot_jobs_execution_audit`; `bot_job_audit` is the legacy snapshot shape
+(no direct audit writes in this migration — the trigger records them).
+
+Reconciliation changes from those results: the approval gate mirrors the
+app exactly (`approval_status='approved'` AND
+`owner_approved_by`=owner AND `owner_approved_at` set) and is re-checked
+in `tasky_update_task_status`, not only at enqueue, so a revoked approval
+fails honestly instead of relying on the trigger; Done sets
+`completed_at` (cleared on non-Done) matching the app, so Completed Tasks
+and Boss Briefing count Tasky completions. Residual unknown:
+`task_steps` columns were not individually checked; the check RPC assumes
+`task_id/status/due_date`, which the app uses.
+
 ### Schema checks to run before merging/applying this slice (read-only)
 
 1. Live assignment/engine RPCs exist + signatures:
