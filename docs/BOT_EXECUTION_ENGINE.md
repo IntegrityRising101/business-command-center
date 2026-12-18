@@ -479,3 +479,51 @@ job `verified_by='Boss Bot'`, audit rows, stale list spot-checked.
 Rollback: undeploy the updated worker, drop `enqueue_build_scan`,
 and restore claim/complete/reaper RPCs from the Program Manager
 migration. The migration alters no data.
+
+## Security & Policy Monitor slice (2026-12-18)
+
+`security_board_scan` + `boss_verify_security_scan`, approved by
+Christina after Deadline, Tasky, Brainy, Secretary, Program Manager,
+and Build Secretary proofs. Read-only board + job-log report: security
+tasks open/overdue (category or assignee contains "security"), bot jobs
+by status and action_type, ACTIVE non-allowlisted jobs (headline
+finding, must be 0 — terminal legacy jobs such as old `assign_task`
+are counted separately as `legacy_non_allowlisted_count`),
+awaiting-approval jobs (`approval_status='pending'`), completed
+allowlisted jobs older than 1 day without Boss verification, and
+Emergency Stop state (`null` = unknown, reported honestly). The scan
+chain excludes itself from job counts so Boss recount is stable.
+**Slice 1 never inspects live RLS policies, storage rules, auth
+settings, or function permissions, and never changes any security
+setting, publishes, sends, spends, or deploys.** Live policy inspection
+is a new privileged surface needing Christina's explicit separate
+approval; the `prevent_bot_execution_control_audit_mutation`
+public-execute revoke stays a separate approval-gated cleanup, never
+bundled here.
+
+- **Allowlist:** fourteen types now — the twelve above plus
+  `security_board_scan`, `boss_verify_security_scan` — in all four
+  places. Complete RPC validates Security evidence: action,
+  scanned_at, scan_date matching the job payload,
+  jobs_by_status/jobs_by_action_type objects, headline counts
+  non-negative integers.
+- **Boss verification:** recounts board + job log with canonical
+  (sorted-key) comparison; stamps `verified_by='Boss Bot'` only on
+  exact match.
+
+Pieces: migration
+`supabase/migrations/20261218220000_security_board_scan.sql`, worker
+dispatch + `enqueue_security_scan` action, pure logic + tests. No new
+tables; `tasks`/`bot_jobs` columns confirmed in the 2026-12-15/16 live
+checks; migration grants service_role select on `bot_execution_control`
+for the read-only stop state (unreadable reports unknown). Expected
+proof headline: active non-allowlisted = 0.
+
+Manual trigger (secret holder only, after merge + deploy approvals):
+enqueue_security_scan with owner user_id (optional scan_date), enqueue
+twice, then run_queue. Proof: both jobs completed, Security job
+`verified_by='Boss Bot'`, audit rows, non-allowlisted headline 0.
+
+Rollback: undeploy the updated worker, drop `enqueue_security_scan`,
+and restore claim/complete/reaper RPCs from the Build Secretary
+migration. The migration alters no data.

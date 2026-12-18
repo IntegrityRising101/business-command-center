@@ -8,17 +8,20 @@ import {
   isAllowedActionType,
   pmScanIdempotencyKey,
   secretaryReportIdempotencyKey,
+  securityScanIdempotencyKey,
   summarizeBrainy,
   summarizeBuildRecords,
   summarizeDeadlines,
   summarizeProgramManager,
   summarizeSecretary,
+  summarizeSecurity,
   taskyTaskIdempotencyKey,
   verifyBrainyEvidence,
   verifyBuildEvidence,
   verifyDeadlineEvidence,
   verifyPmEvidence,
   verifySecretaryEvidence,
+  verifySecurityEvidence,
   verifyTaskyEvidence,
   type BotJobRow,
   type TaskCheck,
@@ -330,5 +333,61 @@ Deno.test("build allowlist and idempotency key", () => {
   assertEquals(isAllowedActionType("github_merge"), false, "no github action");
   const key = buildScanIdempotencyKey("11111111-1111-4111-8111-111111111111", "2026-12-18");
   assertEquals(key, "build-scan:11111111-1111-4111-8111-111111111111:2026-12-18", "key");
+  if (key.length < 8 || key.length > 160) throw new Error(`key length ${key.length} outside 8-160`);
+});
+
+const securityTasks: TaskRow[] = [
+  { id: "1", title: "Rotate keys", status: "Planned", priority: "high", due_date: "2026-12-10", assigned_to: "Security & Policy Monitor", category: "Operations" },
+  { id: "2", title: "Audit log", status: "In Progress", priority: "medium", due_date: "2026-12-25", assigned_to: "Tasky", category: "Security" },
+  { id: "3", title: "Ops", status: "Planned", priority: "low", due_date: null, assigned_to: null, category: "Operations" },
+  { id: "4", title: "Done sec", status: "Done", priority: "low", due_date: "2026-12-01", assigned_to: "Security & Policy Monitor", category: "Security" },
+];
+const securityJobs: BotJobRow[] = [
+  { id: "a", title: "Rogue", status: "queued", action_type: "rogue_publish", approval_status: "not_required", created_at: "2026-12-17T00:00:00Z", completed_at: null, verified_at: null },
+  { id: "b", title: "Legacy assign", status: "completed", action_type: "assign_task", approval_status: "approved", created_at: "2026-12-01T00:00:00Z", completed_at: "2026-12-01T01:00:00Z", verified_at: null },
+  { id: "c", title: "Pending", status: "needs_approval", action_type: "tasky_execute_task", approval_status: "pending", created_at: "2026-12-17T00:00:00Z", completed_at: null, verified_at: null },
+  { id: "d", title: "Old unverified", status: "completed", action_type: "deadline_scan", approval_status: "not_required", created_at: "2026-12-14T00:00:00Z", completed_at: "2026-12-14T01:00:00Z", verified_at: null },
+  { id: "e", title: "Verified", status: "completed", action_type: "brainy_analysis_scan", approval_status: "not_required", created_at: "2026-12-14T00:00:00Z", completed_at: "2026-12-14T01:00:00Z", verified_at: "2026-12-14T02:00:00Z" },
+  { id: "f", title: "Self", status: "working", action_type: "security_board_scan", approval_status: "not_required", created_at: "2026-12-18T00:00:00Z", completed_at: null, verified_at: null },
+];
+
+Deno.test("summarizeSecurity flags rogue active type, legacy separate, pending, unverified old", () => {
+  const ev = summarizeSecurity(securityTasks, securityJobs, "2026-12-18", "t", false);
+  assertEquals(ev.security_tasks_open, 2, "security tasks by category or assignee");
+  assertEquals(ev.security_tasks_overdue, 1, "overdue");
+  assertEquals(ev.non_allowlisted_count, 1, "rogue active job is headline");
+  assertEquals(ev.non_allowlisted_jobs.map((x) => x.id), ["a"], "rogue listed");
+  assertEquals(ev.legacy_non_allowlisted_count, 1, "terminal legacy counted separately");
+  assertEquals(ev.awaiting_approval_count, 1, "pending approval");
+  assertEquals(ev.unverified_old_count, 1, "old unverified allowlisted only");
+  assertEquals(ev.jobs_scanned, 5, "scan chain excludes itself");
+  assertEquals(ev.emergency_stop_on, false, "stop off");
+  const unknown = summarizeSecurity([], [], "2026-12-18", "t", null);
+  assertEquals(unknown.emergency_stop_on, null, "stop unknown reported honestly");
+  assertEquals(unknown.non_allowlisted_count, 0, "empty clean");
+});
+
+Deno.test("verifySecurityEvidence ignores JSON key order, fails on drift", () => {
+  const ev = summarizeSecurity(securityTasks, securityJobs, "2026-12-18", "t", false);
+  const reported = {
+    ...ev,
+    jobs_by_status: Object.fromEntries(Object.entries(ev.jobs_by_status).reverse()),
+    jobs_by_action_type: Object.fromEntries(Object.entries(ev.jobs_by_action_type).reverse()),
+  };
+  const v = verifySecurityEvidence("job-1", reported, ev, "t");
+  assertEquals(v.verified, true, "key order is not a mismatch");
+  assertEquals(v.mismatches, [], "no mismatches");
+  const changed = summarizeSecurity(securityTasks, securityJobs.slice(1), "2026-12-18", "t", false);
+  assertEquals(verifySecurityEvidence("job-1", ev, changed, "t").verified, false, "drift");
+  assertEquals(verifySecurityEvidence("job-1", null, ev, "t").verified, false, "missing");
+});
+
+Deno.test("security allowlist and idempotency key", () => {
+  assertEquals(isAllowedActionType("security_board_scan"), true, "security allowed");
+  assertEquals(isAllowedActionType("boss_verify_security_scan"), true, "boss security allowed");
+  assertEquals(isAllowedActionType("change_security_settings"), false, "no settings change");
+  assertEquals(isAllowedActionType("inspect_rls_policies"), false, "no policy inspection");
+  const key = securityScanIdempotencyKey("11111111-1111-4111-8111-111111111111", "2026-12-18");
+  assertEquals(key, "security-scan:11111111-1111-4111-8111-111111111111:2026-12-18", "key");
   if (key.length < 8 || key.length > 160) throw new Error(`key length ${key.length} outside 8-160`);
 });
