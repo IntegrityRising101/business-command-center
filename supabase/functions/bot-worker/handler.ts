@@ -1,4 +1,4 @@
-// Pure handler logic for the Bot Execution Engine (Deadline + Tasky + Brainy + Secretary + Program Manager + Build Secretary + Security Monitor).
+// Pure handler logic for the Bot Execution Engine (Deadline + Tasky + Brainy + Secretary + Program Manager + Build Secretary + Security Monitor + Cheer).
 // No I/O here so it can be unit-tested without Supabase or Deno globals.
 
 export interface TaskRow {
@@ -149,6 +149,8 @@ export const ALLOWED_ACTION_TYPES = [
   "boss_verify_build_scan",
   "security_board_scan",
   "boss_verify_security_scan",
+  "cheer_wins_verify",
+  "boss_verify_cheer_wins",
 ] as const;
 export type AllowedActionType = (typeof ALLOWED_ACTION_TYPES)[number];
 
@@ -1090,6 +1092,171 @@ export function verifySecurityEvidence(
     parent_job_id: parentJobId,
     reported_non_allowlisted: rep.non_allowlisted_count ?? null,
     fresh_non_allowlisted: fresh.non_allowlisted_count,
+    mismatches,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Cheer slice: cheer_wins_verify + boss_verify_cheer_wins
+// Read-only Done-vs-Wall-of-Wins matching. Wins live in daily_logs with
+// entry_type='Accomplishment' (app cheerMessage/triggerCelebration) and no
+// task link, so matching is normalized-title containment, reported plainly.
+// HARD LINE: Cheer never posts/publishes/sends anything. There is no
+// posting action in this worker at all; any future post needs Christina's
+// approval of the exact text first. Slice 1 also fixes nothing silently:
+// missing wins are reported, never auto-created.
+// ---------------------------------------------------------------------------
+
+export interface WinRow {
+  id: string;
+  entry_date: string | null;
+  text: string;
+  entry_type?: string | null;
+  created_at?: string | null;
+}
+
+export interface CheerTaskBrief { id: string; title: string; completed_at: string | null }
+export interface CheerWinBrief { id: string; entry_date: string | null; text: string }
+
+export interface CheerEvidence {
+  action: "cheer_wins_verify";
+  scanned_at: string;
+  scan_date: string;
+  done_count: number;
+  wins_count: number;
+  matched_count: number;
+  missing_win_count: number;
+  orphan_win_count: number;
+  ambiguous_count: number;
+  done_without_completed_at: number;
+  missing_wins: CheerTaskBrief[];
+  orphan_wins: CheerWinBrief[];
+  ambiguous: Array<{ kind: "win_matches_multiple_done" | "done_matches_multiple_wins"; id: string; label: string; match_ids: string[] }>;
+  match_method: "normalized-title-containment";
+  win_entry_type: "Accomplishment";
+  posted: false;
+  truncated: boolean;
+}
+
+export function cheerWinsIdempotencyKey(userId: string, scanDate: string): string {
+  return `cheer-wins:${userId}:${scanDate}`;
+}
+
+const CHEER_LIST_CAP = 25;
+
+export function normalizeTitle(value: string): string {
+  return value.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim().replace(/\s+/g, " ");
+}
+
+export function summarizeCheer(
+  tasks: TaskRow[],
+  wins: WinRow[],
+  scanDate: string,
+  scannedAt: string,
+): CheerEvidence {
+  const done = tasks.filter((t) => t.status === "Done");
+  const scopedWins = wins.filter((w) => (w.entry_type ?? "Accomplishment") === "Accomplishment");
+  const doneNorm = done.map((t) => normalizeTitle(t.title));
+  const winNorm = scopedWins.map((w) => normalizeTitle(w.text));
+  const doneMatches: number[][] = done.map(() => []);
+  const winMatches: number[][] = scopedWins.map(() => []);
+  done.forEach((t, di) => {
+    if (!doneNorm[di]) return;
+    scopedWins.forEach((w, wi) => {
+      if (winNorm[wi].includes(doneNorm[di])) {
+        doneMatches[di].push(wi);
+        winMatches[wi].push(di);
+      }
+    });
+  });
+  const missing = done.filter((_, di) => doneMatches[di].length === 0);
+  const orphan = scopedWins.filter((_, wi) => winMatches[wi].length === 0);
+  const ambiguous: CheerEvidence["ambiguous"] = [];
+  scopedWins.forEach((w, wi) => {
+    if (winMatches[wi].length > 1) {
+      ambiguous.push({ kind: "win_matches_multiple_done", id: w.id, label: w.text.slice(0, 200), match_ids: winMatches[wi].map((di) => done[di].id).sort() });
+    }
+  });
+  done.forEach((t, di) => {
+    if (doneMatches[di].length > 1) {
+      ambiguous.push({ kind: "done_matches_multiple_wins", id: t.id, label: t.title, match_ids: doneMatches[di].map((wi) => scopedWins[wi].id).sort() });
+    }
+  });
+  ambiguous.sort((a, b) => a.kind.localeCompare(b.kind) || a.id.localeCompare(b.id));
+  const matched = done.filter((_, di) =>
+    doneMatches[di].length === 1 && winMatches[doneMatches[di][0]].length === 1);
+  const byTitle = (a: TaskRow, b: TaskRow) => a.title.localeCompare(b.title) || a.id.localeCompare(b.id);
+  const byWin = (a: WinRow, b: WinRow) =>
+    String(a.entry_date ?? "").localeCompare(String(b.entry_date ?? "")) || a.id.localeCompare(b.id);
+  return {
+    action: "cheer_wins_verify",
+    scanned_at: scannedAt,
+    scan_date: scanDate,
+    done_count: done.length,
+    wins_count: scopedWins.length,
+    matched_count: matched.length,
+    missing_win_count: missing.length,
+    orphan_win_count: orphan.length,
+    ambiguous_count: ambiguous.length,
+    done_without_completed_at: done.filter((t) => !t.completed_at).length,
+    missing_wins: [...missing].sort(byTitle).slice(0, CHEER_LIST_CAP)
+      .map((t) => ({ id: t.id, title: t.title, completed_at: t.completed_at ?? null })),
+    orphan_wins: [...orphan].sort(byWin).slice(0, CHEER_LIST_CAP)
+      .map((w) => ({ id: w.id, entry_date: w.entry_date, text: w.text.slice(0, 200) })),
+    ambiguous: ambiguous.slice(0, CHEER_LIST_CAP),
+    match_method: "normalized-title-containment",
+    win_entry_type: "Accomplishment",
+    posted: false,
+    truncated: missing.length > CHEER_LIST_CAP || orphan.length > CHEER_LIST_CAP || ambiguous.length > CHEER_LIST_CAP,
+  };
+}
+
+export interface CheerVerificationResult {
+  action: "boss_verify_cheer_wins";
+  verified: boolean;
+  verified_at: string;
+  parent_job_id: string;
+  reported_missing: number | null;
+  fresh_missing: number;
+  mismatches: string[];
+}
+
+// Boss recounts + rematches; canonical compare. Boss verifies the report,
+// not that title matching is perfect — ambiguity is reported, not hidden.
+export function verifyCheerEvidence(
+  parentJobId: string,
+  reported: unknown,
+  fresh: CheerEvidence,
+  verifiedAt: string,
+): CheerVerificationResult {
+  const mismatches: string[] = [];
+  const rep = (reported ?? {}) as Partial<CheerEvidence>;
+  if (rep.action !== "cheer_wins_verify") mismatches.push("evidence.action is not cheer_wins_verify");
+  if (!rep.scanned_at) mismatches.push("evidence.scanned_at missing");
+  if (rep.scan_date !== fresh.scan_date) {
+    mismatches.push(`scan_date: reported ${rep.scan_date ?? "null"}, fresh ${fresh.scan_date}`);
+  }
+  if (rep.match_method !== fresh.match_method) mismatches.push("match_method mismatch");
+  if (rep.posted !== false) mismatches.push("evidence.posted must be false (Cheer never posts)");
+  const countFields = [
+    "done_count", "wins_count", "matched_count", "missing_win_count",
+    "orphan_win_count", "ambiguous_count", "done_without_completed_at",
+  ] as const;
+  for (const f of countFields) {
+    if (rep[f] !== fresh[f]) mismatches.push(`${f}: reported ${rep[f] ?? "null"}, fresh ${fresh[f]}`);
+  }
+  for (const f of ["missing_wins", "orphan_wins", "ambiguous"] as const) {
+    if (canonicalJson(rep[f] ?? null) !== canonicalJson(fresh[f])) {
+      mismatches.push(`${f} do not match a fresh scan`);
+    }
+  }
+  return {
+    action: "boss_verify_cheer_wins",
+    verified: mismatches.length === 0,
+    verified_at: verifiedAt,
+    parent_job_id: parentJobId,
+    reported_missing: rep.missing_win_count ?? null,
+    fresh_missing: fresh.missing_win_count,
     mismatches,
   };
 }

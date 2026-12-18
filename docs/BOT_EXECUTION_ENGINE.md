@@ -527,3 +527,55 @@ twice, then run_queue. Proof: both jobs completed, Security job
 Rollback: undeploy the updated worker, drop `enqueue_security_scan`,
 and restore claim/complete/reaper RPCs from the Build Secretary
 migration. The migration alters no data.
+
+## Cheer slice (cheer_wins_verify)
+
+`cheer_wins_verify` + `boss_verify_cheer_wins`, approved by Christina
+2026-12-18 after Deadline, Tasky, Brainy, Secretary, Program Manager,
+Build Secretary, and Security Monitor proofs. Read-only Done-vs-Wall-
+of-Wins matching: Done tasks vs `daily_logs` wins
+(`entry_type='Accomplishment'`, the app's `triggerCelebration`/
+`cheerMessage` format — "🏆 <title> — completed! Cheer Bot says: …";
+no task link exists), matched by normalized-title containment
+(case/punctuation/emoji-insensitive) and reported plainly with
+matched, missing-win, orphan-win, and ambiguous (one win matching
+multiple Done tasks, or duplicate wins for one Done task) counts and
+lists capped 25. **HARD LINE: Cheer never posts, publishes, or sends
+anything — no posting action exists in the worker; any future post
+needs Christina's approval of the exact text first.** Evidence
+carries `posted:false`, enforced in the complete RPC. Missing wins
+are reported, never auto-created.
+
+- **Allowlist:** sixteen types now — the fourteen above plus
+  `cheer_wins_verify`, `boss_verify_cheer_wins` — in all four places.
+  Complete RPC validates Cheer evidence: action, scanned_at,
+  scan_date matching the job payload, match_method, `posted=false`,
+  headline counts non-negative integers. (This migration also fixes
+  the Build Secretary Boss-child `requested_by_bot` label, a copy
+  error in the Security migration; label only.)
+- **Boss verification:** recounts + rematches with canonical
+  (sorted-key) comparison; stamps `verified_by='Boss Bot'` only on
+  exact match. Boss verifies the report, not that title matching is
+  perfect — ambiguity is reported, not hidden.
+
+Pieces: migration
+`supabase/migrations/20261218230000_cheer_wins_verify.sql`, worker
+dispatch + `enqueue_cheer_verify` action, pure logic + tests. No new
+tables; migration grants service_role select on `daily_logs`.
+**Schema check before the migration paste:** confirm
+`daily_logs.entry_type` exists live with `'Accomplishment'` values
+(repo `supabase/schema.sql` + archived entry-types migration +
+`App.jsx` all agree; live shape was never pasted back). One read-only
+query: columns of `daily_logs` plus
+`select entry_type, count(*) from public.daily_logs group by 1;`
+The worker query fails honestly if the column is absent.
+
+Manual trigger (secret holder only, after merge + deploy approvals):
+enqueue_cheer_verify with owner user_id (optional scan_date),
+enqueue twice, then run_queue. Proof: both jobs completed, Cheer job
+`verified_by='Boss Bot'`, audit rows, missing/orphan lists
+spot-checked with Christina, nothing posted.
+
+Rollback: undeploy the updated worker, drop `enqueue_cheer_verify`,
+and restore claim/complete/reaper RPCs from the Security migration.
+The migration alters no data.

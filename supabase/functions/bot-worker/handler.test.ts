@@ -2,6 +2,7 @@
 import {
   brainyScanIdempotencyKey,
   buildScanIdempotencyKey,
+  cheerWinsIdempotencyKey,
   chicagoDate,
   deadlineScanIdempotencyKey,
   decideTaskyOutcome,
@@ -11,6 +12,7 @@ import {
   securityScanIdempotencyKey,
   summarizeBrainy,
   summarizeBuildRecords,
+  summarizeCheer,
   summarizeDeadlines,
   summarizeProgramManager,
   summarizeSecretary,
@@ -18,6 +20,7 @@ import {
   taskyTaskIdempotencyKey,
   verifyBrainyEvidence,
   verifyBuildEvidence,
+  verifyCheerEvidence,
   verifyDeadlineEvidence,
   verifyPmEvidence,
   verifySecretaryEvidence,
@@ -389,5 +392,60 @@ Deno.test("security allowlist and idempotency key", () => {
   assertEquals(isAllowedActionType("inspect_rls_policies"), false, "no policy inspection");
   const key = securityScanIdempotencyKey("11111111-1111-4111-8111-111111111111", "2026-12-18");
   assertEquals(key, "security-scan:11111111-1111-4111-8111-111111111111:2026-12-18", "key");
+  if (key.length < 8 || key.length > 160) throw new Error(`key length ${key.length} outside 8-160`);
+});
+
+const cheerTasks: TaskRow[] = [
+  { id: "1", title: "Launch Workbook!", status: "Done", priority: "high", due_date: null, assigned_to: "Tasky", completed_at: "2026-12-10T00:00:00Z" },
+  { id: "2", title: "Write Chapter", status: "Done", priority: "medium", due_date: null, assigned_to: null, completed_at: null },
+  { id: "3", title: "Plan", status: "Done", priority: "low", due_date: null, assigned_to: null, completed_at: "2026-12-11T00:00:00Z" },
+  { id: "4", title: "Plan B", status: "Done", priority: "low", due_date: null, assigned_to: null, completed_at: "2026-12-11T00:00:00Z" },
+  { id: "5", title: "Open thing", status: "Planned", priority: "low", due_date: null, assigned_to: null },
+];
+const cheerWins = [
+  { id: "w1", entry_date: "2026-12-10", entry_type: "Accomplishment", text: "🏆 launch workbook — completed! Cheer Bot says: great!" },
+  { id: "w2", entry_date: "2026-12-10", entry_type: "Accomplishment", text: "🏆 Launch Workbook — completed! Cheer Bot says: duplicate" },
+  { id: "w3", entry_date: "2026-12-11", entry_type: "Accomplishment", text: "🏆 Plan B — completed! Cheer Bot says: great!" },
+  { id: "w4", entry_date: "2026-12-12", entry_type: "Accomplishment", text: "🏆 Something Else — completed!" },
+  { id: "w5", entry_date: "2026-12-12", entry_type: "Progress", text: "Write Chapter progress note" },
+];
+
+Deno.test("summarizeCheer matches normalized titles, reports missing/orphan/ambiguous", () => {
+  const ev = summarizeCheer(cheerTasks, cheerWins, "2026-12-18", "t");
+  assertEquals(ev.done_count, 4, "done only");
+  assertEquals(ev.wins_count, 4, "Accomplishment wins only");
+  assertEquals(ev.missing_wins.map((x) => x.id), ["2"], "missing win");
+  assertEquals(ev.orphan_wins.map((x) => x.id), ["w4"], "orphan win");
+  // w3 contains both "plan" and "plan b"; task 1 has duplicate wins w1+w2.
+  if (ev.ambiguous_count < 2) throw new Error(`ambiguous ${ev.ambiguous_count}`);
+  assertEquals(ev.done_without_completed_at, 1, "no completed_at");
+  assertEquals(ev.posted, false, "never posts");
+  assertEquals(ev.match_method, "normalized-title-containment", "method stated");
+  assertEquals(summarizeCheer([], [], "2026-12-18", "t").done_count, 0, "empty");
+});
+
+Deno.test("verifyCheerEvidence ignores JSON key order, fails on drift or posted", () => {
+  const ev = summarizeCheer(cheerTasks, cheerWins, "2026-12-18", "t");
+  const reported = {
+    ...ev,
+    missing_wins: ev.missing_wins.map((x) => Object.fromEntries(Object.entries(x).reverse())),
+    ambiguous: ev.ambiguous.map((x) => Object.fromEntries(Object.entries(x).reverse())),
+  };
+  const v = verifyCheerEvidence("job-1", reported, ev, "t");
+  assertEquals(v.verified, true, "key order is not a mismatch");
+  assertEquals(v.mismatches, [], "no mismatches");
+  const changed = summarizeCheer(cheerTasks.slice(1), cheerWins, "2026-12-18", "t");
+  assertEquals(verifyCheerEvidence("job-1", ev, changed, "t").verified, false, "drift");
+  assertEquals(verifyCheerEvidence("job-1", { ...ev, posted: true }, ev, "t").verified, false, "posted rejected");
+  assertEquals(verifyCheerEvidence("job-1", null, ev, "t").verified, false, "missing");
+});
+
+Deno.test("cheer allowlist and idempotency key", () => {
+  assertEquals(isAllowedActionType("cheer_wins_verify"), true, "cheer allowed");
+  assertEquals(isAllowedActionType("boss_verify_cheer_wins"), true, "boss cheer allowed");
+  assertEquals(isAllowedActionType("cheer_post"), false, "no posting action");
+  assertEquals(isAllowedActionType("publish_post"), false, "no publish action");
+  const key = cheerWinsIdempotencyKey("11111111-1111-4111-8111-111111111111", "2026-12-18");
+  assertEquals(key, "cheer-wins:11111111-1111-4111-8111-111111111111:2026-12-18", "key");
   if (key.length < 8 || key.length > 160) throw new Error(`key length ${key.length} outside 8-160`);
 });
