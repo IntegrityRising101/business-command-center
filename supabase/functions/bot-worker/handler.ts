@@ -1,4 +1,4 @@
-// Pure handler logic for the Bot Execution Engine (Deadline + Tasky + Brainy + Secretary).
+// Pure handler logic for the Bot Execution Engine (Deadline + Tasky + Brainy + Secretary + Program Manager).
 // No I/O here so it can be unit-tested without Supabase or Deno globals.
 
 export interface TaskRow {
@@ -142,6 +142,8 @@ export const ALLOWED_ACTION_TYPES = [
   "boss_verify_brainy_scan",
   "secretary_daily_report",
   "boss_verify_secretary_report",
+  "pm_delivery_scan",
+  "boss_verify_pm_scan",
 ] as const;
 export type AllowedActionType = (typeof ALLOWED_ACTION_TYPES)[number];
 
@@ -585,6 +587,150 @@ export function verifySecretaryEvidence(
     parent_job_id: parentJobId,
     reported_counts: reportedCounts,
     fresh_counts: fresh.counts,
+    mismatches,
+  };
+}
+
+
+// ---------------------------------------------------------------------------
+// Program Manager slice: pm_delivery_scan + boss_verify_pm_scan
+// Read-only delivery-risk report by lane (tasks.category). PM flags only:
+// never reassigns, reschedules, publishes, sends, spends, or deploys.
+// Boss assigns/verifies; PM reports risk; Build Secretary records detail.
+// ---------------------------------------------------------------------------
+
+export interface PmLane {
+  open: number; overdue: number; blocked: number; unassigned: number; undated: number;
+}
+
+export interface PmTaskBrief {
+  id: string; title: string; lane: string; status: string;
+  priority: string | null; due_date: string | null; assigned_to: string | null;
+}
+
+export interface PmEvidence {
+  action: "pm_delivery_scan";
+  scanned_at: string;
+  scan_date: string;
+  total_open: number;
+  lanes: Record<string, PmLane>;
+  risk_count: number;
+  risk_tasks: PmTaskBrief[];
+  multi_assignee_count: number;
+  multi_assignee_tasks: PmTaskBrief[];
+  truncated: boolean;
+}
+
+export function pmScanIdempotencyKey(userId: string, scanDate: string): string {
+  return `pm-scan:${userId}:${scanDate}`;
+}
+
+const PM_LIST_CAP = 25;
+
+function pmLaneName(category: string | null | undefined): string {
+  return category && category.trim() ? category : "(uncategorized)";
+}
+
+function isMultiAssignee(assignedTo: string | null): boolean {
+  if (!assignedTo) return false;
+  return assignedTo.split(",").map((x) => x.trim()).filter(Boolean).length > 1;
+}
+
+export function summarizeProgramManager(
+  tasks: TaskRow[],
+  scanDate: string,
+  scannedAt: string,
+): PmEvidence {
+  const open = tasks.filter((t) => t.status !== "Done");
+  const lanes: Record<string, PmLane> = {};
+  for (const t of open) {
+    const lane = pmLaneName(t.category);
+    const entry = lanes[lane] ?? { open: 0, overdue: 0, blocked: 0, unassigned: 0, undated: 0 };
+    entry.open += 1;
+    if (t.due_date !== null && t.due_date < scanDate) entry.overdue += 1;
+    if (t.status === "Blocked") entry.blocked += 1;
+    if (!t.assigned_to || !t.assigned_to.trim()) entry.unassigned += 1;
+    if (!t.due_date) entry.undated += 1;
+    lanes[lane] = entry;
+  }
+  const sortedLanes = Object.fromEntries(
+    Object.entries(lanes).sort(([a], [b]) => a.localeCompare(b)));
+  const brief = (t: TaskRow): PmTaskBrief => ({
+    id: t.id, title: t.title, lane: pmLaneName(t.category), status: t.status,
+    priority: t.priority, due_date: t.due_date, assigned_to: t.assigned_to,
+  });
+  const byDueThenTitle = (a: TaskRow, b: TaskRow) =>
+    String(a.due_date ?? "9999-12-31").localeCompare(String(b.due_date ?? "9999-12-31")) ||
+    a.title.localeCompare(b.title) || a.id.localeCompare(b.id);
+  const risk = open.filter((t) =>
+    t.status === "Blocked" ||
+    (t.priority === "high" && t.due_date !== null && t.due_date < scanDate));
+  const multi = open.filter((t) => isMultiAssignee(t.assigned_to));
+  return {
+    action: "pm_delivery_scan",
+    scanned_at: scannedAt,
+    scan_date: scanDate,
+    total_open: open.length,
+    lanes: sortedLanes,
+    risk_count: risk.length,
+    risk_tasks: [...risk].sort(byDueThenTitle).slice(0, PM_LIST_CAP).map(brief),
+    multi_assignee_count: multi.length,
+    multi_assignee_tasks: [...multi].sort(byDueThenTitle).slice(0, PM_LIST_CAP).map(brief),
+    truncated: risk.length > PM_LIST_CAP || multi.length > PM_LIST_CAP,
+  };
+}
+
+export interface PmVerificationResult {
+  action: "boss_verify_pm_scan";
+  verified: boolean;
+  verified_at: string;
+  parent_job_id: string;
+  reported_total_open: number | null;
+  fresh_total_open: number;
+  mismatches: string[];
+}
+
+// Boss recounts lanes, risks, and multi-assignee flags; canonical compare
+// so lane key order (jsonb) never causes false mismatches.
+export function verifyPmEvidence(
+  parentJobId: string,
+  reported: unknown,
+  fresh: PmEvidence,
+  verifiedAt: string,
+): PmVerificationResult {
+  const mismatches: string[] = [];
+  const rep = (reported ?? {}) as Partial<PmEvidence>;
+  if (rep.action !== "pm_delivery_scan") mismatches.push("evidence.action is not pm_delivery_scan");
+  if (!rep.scanned_at) mismatches.push("evidence.scanned_at missing");
+  if (rep.scan_date !== fresh.scan_date) {
+    mismatches.push(`scan_date: reported ${rep.scan_date ?? "null"}, fresh ${fresh.scan_date}`);
+  }
+  if (rep.total_open !== fresh.total_open) {
+    mismatches.push(`total_open: reported ${rep.total_open ?? "null"}, fresh ${fresh.total_open}`);
+  }
+  if (canonicalJson(rep.lanes ?? null) !== canonicalJson(fresh.lanes)) {
+    mismatches.push(`lanes: reported ${canonicalJson(rep.lanes ?? null)}, fresh ${canonicalJson(fresh.lanes)}`);
+  }
+  if (rep.risk_count !== fresh.risk_count) {
+    mismatches.push(`risk_count: reported ${rep.risk_count ?? "null"}, fresh ${fresh.risk_count}`);
+  }
+  if (canonicalJson(rep.risk_tasks ?? null) !== canonicalJson(fresh.risk_tasks)) {
+    mismatches.push("risk_tasks do not match a fresh scan");
+  }
+  if (rep.multi_assignee_count !== fresh.multi_assignee_count) {
+    mismatches.push(
+      `multi_assignee_count: reported ${rep.multi_assignee_count ?? "null"}, fresh ${fresh.multi_assignee_count}`);
+  }
+  if (canonicalJson(rep.multi_assignee_tasks ?? null) !== canonicalJson(fresh.multi_assignee_tasks)) {
+    mismatches.push("multi_assignee_tasks do not match a fresh scan");
+  }
+  return {
+    action: "boss_verify_pm_scan",
+    verified: mismatches.length === 0,
+    verified_at: verifiedAt,
+    parent_job_id: parentJobId,
+    reported_total_open: rep.total_open ?? null,
+    fresh_total_open: fresh.total_open,
     mismatches,
   };
 }
