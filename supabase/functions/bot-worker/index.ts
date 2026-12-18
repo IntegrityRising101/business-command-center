@@ -4,9 +4,10 @@
 // secretary_daily_report (deterministic daily report, job output only), and
 // Program Manager pm_delivery_scan (read-only delivery risk by lane), and
 // Build Secretary build_records_scan (read-only build records, no GitHub),
-// and Security Monitor security_board_scan (read-only board + job log;
-// never inspects live policies or changes security settings), each with
-// Boss verification. No publish/send/spend/deploy/security-change
+// Security Monitor security_board_scan (read-only board + job log;
+// never inspects live policies or changes security settings), and Cheer
+// cheer_wins_verify (read-only Done-vs-wins matching; NEVER posts), each
+// with Boss verification. No publish/send/spend/deploy/security-change
 // action types exist in this worker.
 //
 // Auth: every request must carry header `x-bot-worker-secret` matching the
@@ -20,6 +21,7 @@
 //   POST { "action": "enqueue_pm_scan", "user_id": "<owner uuid>", "scan_date": "YYYY-MM-DD"? }
 //   POST { "action": "enqueue_build_scan", "user_id": "<owner uuid>", "scan_date": "YYYY-MM-DD"? }
 //   POST { "action": "enqueue_security_scan", "user_id": "<owner uuid>", "scan_date": "YYYY-MM-DD"? }
+//   POST { "action": "enqueue_cheer_verify", "user_id": "<owner uuid>", "scan_date": "YYYY-MM-DD"? }
 //   POST { "action": "run_queue", "batch": 5? }
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 import {
@@ -27,12 +29,14 @@ import {
   isAllowedActionType,
   summarizeBrainy,
   summarizeBuildRecords,
+  summarizeCheer,
   summarizeDeadlines,
   summarizeProgramManager,
   summarizeSecretary,
   summarizeSecurity,
   verifyBrainyEvidence,
   verifyBuildEvidence,
+  verifyCheerEvidence,
   verifyDeadlineEvidence,
   verifyPmEvidence,
   verifySecretaryEvidence,
@@ -41,6 +45,7 @@ import {
   type BotJobRow,
   type TaskCheck,
   type TaskRow,
+  type WinRow,
 } from "./handler.ts";
 
 const WORKER_ID = "integrity-bot-worker";
@@ -184,6 +189,23 @@ Deno.serve(async (req) => {
       ? body.scan_date
       : null;
     const { data, error } = await admin.rpc("enqueue_security_scan", {
+      p_user_id: userId,
+      p_scan_date: scanDate,
+      p_requested_by: "Boss Bot",
+    });
+    if (error) return json({ error: String(error.message || "Enqueue failed.") }, 400);
+    return json({ enqueued: data });
+  }
+
+  if (body?.action === "enqueue_cheer_verify") {
+    const userId = body?.user_id;
+    if (typeof userId !== "string" || !/^[0-9a-f-]{36}$/i.test(userId)) {
+      return json({ error: "Invalid owner identifier." }, 400);
+    }
+    const scanDate = typeof body?.scan_date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.scan_date)
+      ? body.scan_date
+      : null;
+    const { data, error } = await admin.rpc("enqueue_cheer_verify", {
       p_user_id: userId,
       p_scan_date: scanDate,
       p_requested_by: "Boss Bot",
@@ -442,6 +464,50 @@ Deno.serve(async (req) => {
           output = verification;
           resultText = verification.verified
             ? "Boss verification passed: Security board and job-log counts match a fresh scan."
+            : `Boss verification found mismatches: ${verification.mismatches.join("; ")}`;
+        }
+      } else if (job.action_type === "cheer_wins_verify" || job.action_type === "boss_verify_cheer_wins") {
+        const scanDate = typeof job.input_payload?.scan_date === "string"
+          ? job.input_payload.scan_date
+          : today;
+        const { data: tasks, error: taskError } = await admin
+          .from("tasks")
+          .select("id,title,status,priority,due_date,assigned_to,category,completed_at")
+          .eq("user_id", job.user_id)
+          .eq("status", "Done")
+          .limit(1000);
+        if (taskError) throw new Error(String(taskError.message || "Done task scan failed."));
+        const { data: wins, error: winError } = await admin
+          .from("daily_logs")
+          .select("id,entry_date,text,entry_type,created_at")
+          .eq("user_id", job.user_id)
+          .eq("entry_type", "Accomplishment")
+          .limit(1000);
+        if (winError) throw new Error(String(winError.message || "Wins scan failed (check daily_logs.entry_type)."));
+        const fresh = summarizeCheer(
+          (tasks ?? []) as TaskRow[], (wins ?? []) as WinRow[],
+          scanDate, now.toISOString());
+        if (job.action_type === "cheer_wins_verify") {
+          output = fresh;
+          resultText =
+            `Cheer wins verify complete: ${fresh.done_count} Done task(s), ${fresh.wins_count} win(s) recorded, ` +
+            `${fresh.matched_count} matched, ${fresh.missing_win_count} Done without a win, ` +
+            `${fresh.orphan_win_count} win(s) without a Done task, ${fresh.ambiguous_count} ambiguous ` +
+            `(normalized-title matching). Nothing posted.`;
+        } else {
+          const parentId = job.parent_job_id ?? job.input_payload?.parent_job_id;
+          if (typeof parentId !== "string") throw new Error("Verification job has no parent job.");
+          const { data: parent, error: parentError } = await admin
+            .from("bot_jobs")
+            .select("id,output_payload,status")
+            .eq("id", parentId)
+            .eq("user_id", job.user_id)
+            .single();
+          if (parentError || !parent) throw new Error("Parent cheer_wins_verify job not found.");
+          const verification = verifyCheerEvidence(parentId, parent.output_payload, fresh, now.toISOString());
+          output = verification;
+          resultText = verification.verified
+            ? "Boss verification passed: Cheer Done-vs-wins counts and lists match a fresh scan."
             : `Boss verification found mismatches: ${verification.mismatches.join("; ")}`;
         }
       } else if (job.action_type === "tasky_execute_task") {
