@@ -144,6 +144,24 @@ Deno.test("verifyBrainyEvidence passes on match, fails honestly on drift", () =>
   assertEquals(verifyBrainyEvidence("job-1", { action: "deadline_scan" }, ev, "t").verified, false, "wrong action");
 });
 
+Deno.test("verifyBrainyEvidence ignores JSON key order in breakdowns", () => {
+  // Regression: live proof 2026-12-18 — evidence stored in Postgres jsonb
+  // came back with keys reordered and Boss reported false mismatches.
+  const ev = summarizeBrainy(brainyTasks, "2026-12-18", "2026-12-18T16:00:00Z");
+  const reorder = (o: Record<string, number>) =>
+    Object.fromEntries(Object.entries(o).reverse());
+  const reported = {
+    ...ev,
+    by_status: reorder(ev.by_status),
+    open_by_priority: reorder(ev.open_by_priority),
+    open_by_assignee: reorder(ev.open_by_assignee),
+    open_by_category: reorder(ev.open_by_category),
+  };
+  const result = verifyBrainyEvidence("job-1", reported, ev, "t");
+  assertEquals(result.verified, true, "reordered keys still verify");
+  assertEquals(result.mismatches, [], "no mismatches");
+});
+
 Deno.test("brainy idempotency key is stable per owner per day and within live limits", () => {
   const key = brainyScanIdempotencyKey("11111111-1111-4111-8111-111111111111", "2026-12-18");
   assertEquals(key, "brainy-scan:11111111-1111-4111-8111-111111111111:2026-12-18", "key");

@@ -378,6 +378,18 @@ export interface BrainyVerificationResult {
   mismatches: string[];
 }
 
+// Canonical JSON with object keys sorted at every level, so comparison
+// ignores key order. Reported evidence round-trips through Postgres jsonb,
+// which does not preserve key order (live proof 2026-12-18: identical
+// breakdown values in different key order were flagged as mismatches).
+export function canonicalJson(value: unknown): string {
+  if (value === null || typeof value !== "object") return JSON.stringify(value) ?? "null";
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
+  const entries = Object.entries(value as Record<string, unknown>)
+    .sort(([a], [b]) => a.localeCompare(b));
+  return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonicalJson(v)}`).join(",")}}`;
+}
+
 // Boss re-scans and compares counts plus the grouped breakdowns. Drift is
 // recorded honestly (verified=false), never silently overwritten.
 export function verifyBrainyEvidence(
@@ -401,8 +413,8 @@ export function verifyBrainyEvidence(
   }
   const groups = ["by_status", "open_by_priority", "open_by_assignee", "open_by_category"] as const;
   for (const g of groups) {
-    if (JSON.stringify(rep[g] ?? null) !== JSON.stringify(fresh[g])) {
-      mismatches.push(`${g}: reported ${JSON.stringify(rep[g] ?? null)}, fresh ${JSON.stringify(fresh[g])}`);
+    if (canonicalJson(rep[g] ?? null) !== canonicalJson(fresh[g])) {
+      mismatches.push(`${g}: reported ${canonicalJson(rep[g] ?? null)}, fresh ${canonicalJson(fresh[g])}`);
     }
   }
   return {
