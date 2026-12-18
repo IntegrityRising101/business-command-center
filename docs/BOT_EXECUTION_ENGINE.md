@@ -533,10 +533,16 @@ migration. The migration alters no data.
 `cheer_wins_verify` + `boss_verify_cheer_wins`, approved by Christina
 2026-12-18 after Deadline, Tasky, Brainy, Secretary, Program Manager,
 Build Secretary, and Security Monitor proofs. Read-only Done-vs-Wall-
-of-Wins matching: Done tasks vs `daily_logs` wins
-(`entry_type='Accomplishment'`, the app's `triggerCelebration`/
-`cheerMessage` format — "🏆 <title> — completed! Cheer Bot says: …";
-no task link exists), matched by normalized-title containment
+of-Wins matching: Done tasks vs `daily_logs` wins. Live check
+2026-12-18: `daily_logs` holds only `entry_type='Progress'` (132) and
+`'Report'` (182) — no `'Accomplishment'` rows. Real wins are Progress
+rows in the app's `triggerCelebration`/`cheerMessage` format —
+"🏆 <title> — completed! Cheer Bot says: …". A row counts as a win iff
+`entry_type='Accomplishment'` (compatibility) OR `entry_type='Progress'`
+AND text matches that exact cheer pattern (`isCheerWin` in handler.ts);
+plain Progress daily records and Report rows never count. Evidence
+states `win_source` accordingly. No task link exists, so matching is
+by normalized-title containment
 (case/punctuation/emoji-insensitive) and reported plainly with
 matched, missing-win, orphan-win, and ambiguous (one win matching
 multiple Done tasks, or duplicate wins for one Done task) counts and
@@ -562,13 +568,12 @@ Pieces: migration
 `supabase/migrations/20261218230000_cheer_wins_verify.sql`, worker
 dispatch + `enqueue_cheer_verify` action, pure logic + tests. No new
 tables; migration grants service_role select on `daily_logs`.
-**Schema check before the migration paste:** confirm
-`daily_logs.entry_type` exists live with `'Accomplishment'` values
-(repo `supabase/schema.sql` + archived entry-types migration +
-`App.jsx` all agree; live shape was never pasted back). One read-only
-query: columns of `daily_logs` plus
-`select entry_type, count(*) from public.daily_logs group by 1;`
-The worker query fails honestly if the column is absent.
+**Schema check done 2026-12-18:** Christina ran
+`select entry_type, count(*) from public.daily_logs group by 1;` —
+Progress 132, Report 182, no Accomplishment — and sampled Progress
+rows confirmed the 🏆 cheer pattern above. The worker fetches
+`entry_type in ('Accomplishment','Progress')` and `isCheerWin`
+applies the exact filter.
 
 Manual trigger (secret holder only, after merge + deploy approvals):
 enqueue_cheer_verify with owner user_id (optional scan_date),

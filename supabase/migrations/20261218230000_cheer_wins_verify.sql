@@ -4,16 +4,19 @@
 -- Approved by Christina 2026-12-18 after Deadline, Tasky, Brainy,
 -- Secretary, Program Manager, Build Secretary, and Security Monitor
 -- proofs. Read-only Done-vs-Wall-of-Wins matching: Done tasks vs
--- daily_logs wins (entry_type='Accomplishment', the app's
--- triggerCelebration/cheerMessage format; no task link exists), matched
+-- daily_logs wins. Live check 2026-12-18: daily_logs holds only
+-- entry_type 'Progress' (132) and 'Report' (182); real wins are
+-- Progress rows "🏆 <title> — completed! Cheer Bot says: …" (the app's
+-- triggerCelebration/cheerMessage format). The worker counts a row as
+-- a win iff entry_type='Accomplishment' OR Progress + that exact cheer
+-- pattern (isCheerWin); no task link exists. Matched
 -- by normalized-title containment and reported plainly, with missing,
 -- orphan, and ambiguous matches listed. HARD LINE: Cheer never posts,
 -- publishes, or sends anything -- no posting action exists; any future
 -- post needs Christina's approval of the exact text first. Missing
 -- wins are reported, never auto-created. No new tables.
--- Schema check before paste: confirm daily_logs.entry_type exists live
--- with 'Accomplishment' values (repo schema + archived entry-types
--- migration + App.jsx); the worker query fails honestly if not.
+-- Schema check done 2026-12-18 (Progress 132 / Report 182, cheer
+-- pattern sampled live); see docs/BOT_EXECUTION_ENGINE.md.
 --
 -- Approval policy: read-only, approval_required=false,
 -- approval_status='not_required'. Enqueue by secret holder / Boss.

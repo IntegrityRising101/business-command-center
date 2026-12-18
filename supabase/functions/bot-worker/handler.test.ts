@@ -7,6 +7,7 @@ import {
   deadlineScanIdempotencyKey,
   decideTaskyOutcome,
   isAllowedActionType,
+  isCheerWin,
   pmScanIdempotencyKey,
   secretaryReportIdempotencyKey,
   securityScanIdempotencyKey,
@@ -402,18 +403,25 @@ const cheerTasks: TaskRow[] = [
   { id: "4", title: "Plan B", status: "Done", priority: "low", due_date: null, assigned_to: null, completed_at: "2026-12-11T00:00:00Z" },
   { id: "5", title: "Open thing", status: "Planned", priority: "low", due_date: null, assigned_to: null },
 ];
+// Live shape (checked 2026-12-18): wins are Progress rows with the cheer
+// pattern; no Accomplishment rows exist live. Accomplishment still counts
+// for compatibility; plain Progress records and Report rows never do.
 const cheerWins = [
-  { id: "w1", entry_date: "2026-12-10", entry_type: "Accomplishment", text: "🏆 launch workbook — completed! Cheer Bot says: great!" },
-  { id: "w2", entry_date: "2026-12-10", entry_type: "Accomplishment", text: "🏆 Launch Workbook — completed! Cheer Bot says: duplicate" },
-  { id: "w3", entry_date: "2026-12-11", entry_type: "Accomplishment", text: "🏆 Plan B — completed! Cheer Bot says: great!" },
+  { id: "w1", entry_date: "2026-12-10", entry_type: "Progress", text: "🏆 launch workbook — completed! Cheer Bot says: great!" },
+  { id: "w2", entry_date: "2026-12-10", entry_type: "Progress", text: "🏆 Launch Workbook — completed! Cheer Bot says: duplicate" },
+  { id: "w3", entry_date: "2026-12-11", entry_type: "Progress", text: "🏆 Plan B — completed! Cheer Bot says: great!" },
   { id: "w4", entry_date: "2026-12-12", entry_type: "Accomplishment", text: "🏆 Something Else — completed!" },
   { id: "w5", entry_date: "2026-12-12", entry_type: "Progress", text: "Write Chapter progress note" },
+  { id: "w6", entry_date: "2026-12-12", entry_type: "Progress", text: "Business Command Center — Daily Record\nFocus: Write Chapter" },
+  { id: "w7", entry_date: "2026-12-12", entry_type: "Report", text: "🏆 Write Chapter — completed! Cheer Bot says: report, not a win" },
+  { id: "w8", entry_date: "2026-12-12", entry_type: "Progress", text: "🏆 Write Chapter — completed!" },
 ];
 
 Deno.test("summarizeCheer matches normalized titles, reports missing/orphan/ambiguous", () => {
   const ev = summarizeCheer(cheerTasks, cheerWins, "2026-12-18", "t");
   assertEquals(ev.done_count, 4, "done only");
-  assertEquals(ev.wins_count, 4, "Accomplishment wins only");
+  assertEquals(ev.wins_count, 4, "Progress cheer-pattern + Accomplishment wins only");
+  assertEquals(ev.win_source, "daily_logs:Accomplishment-or-Progress-cheer-pattern", "win source stated");
   assertEquals(ev.missing_wins.map((x) => x.id), ["2"], "missing win");
   assertEquals(ev.orphan_wins.map((x) => x.id), ["w4"], "orphan win");
   // w3 contains both "plan" and "plan b"; task 1 has duplicate wins w1+w2.
@@ -422,6 +430,16 @@ Deno.test("summarizeCheer matches normalized titles, reports missing/orphan/ambi
   assertEquals(ev.posted, false, "never posts");
   assertEquals(ev.match_method, "normalized-title-containment", "method stated");
   assertEquals(summarizeCheer([], [], "2026-12-18", "t").done_count, 0, "empty");
+});
+
+Deno.test("isCheerWin matches the live Progress cheer pattern only", () => {
+  const row = (entry_type: string, text: string) => ({ id: "x", entry_date: null, entry_type, text });
+  assertEquals(isCheerWin(row("Progress", "🏆 Operations review — completed! Cheer Bot says: You are building")), true, "live win shape");
+  assertEquals(isCheerWin(row("Accomplishment", "anything")), true, "legacy type still counts");
+  assertEquals(isCheerWin(row("Progress", "Business Command Center — Daily Record")), false, "plain Progress record");
+  assertEquals(isCheerWin(row("Progress", "🏆 Operations review — completed!")), false, "no Cheer Bot signature");
+  assertEquals(isCheerWin(row("Progress", "Operations review — completed! Cheer Bot says: hi")), false, "no trophy");
+  assertEquals(isCheerWin(row("Report", "🏆 Operations review — completed! Cheer Bot says: hi")), false, "Report never counts");
 });
 
 Deno.test("verifyCheerEvidence ignores JSON key order, fails on drift or posted", () => {
