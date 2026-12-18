@@ -1,6 +1,7 @@
 // Deno tests for the pure handler logic. Run: deno test handler.test.ts
 import {
   brainyScanIdempotencyKey,
+  buildScanIdempotencyKey,
   chicagoDate,
   deadlineScanIdempotencyKey,
   decideTaskyOutcome,
@@ -8,11 +9,13 @@ import {
   pmScanIdempotencyKey,
   secretaryReportIdempotencyKey,
   summarizeBrainy,
+  summarizeBuildRecords,
   summarizeDeadlines,
   summarizeProgramManager,
   summarizeSecretary,
   taskyTaskIdempotencyKey,
   verifyBrainyEvidence,
+  verifyBuildEvidence,
   verifyDeadlineEvidence,
   verifyPmEvidence,
   verifySecretaryEvidence,
@@ -274,5 +277,58 @@ Deno.test("pm allowlist and idempotency key", () => {
   assertEquals(isAllowedActionType("boss_verify_pm_scan"), true, "boss pm allowed");
   const key = pmScanIdempotencyKey("11111111-1111-4111-8111-111111111111", "2026-12-18");
   assertEquals(key, "pm-scan:11111111-1111-4111-8111-111111111111:2026-12-18", "key");
+  if (key.length < 8 || key.length > 160) throw new Error(`key length ${key.length} outside 8-160`);
+});
+
+
+const buildTasks: TaskRow[] = [
+  // Exactly 14 days untouched at scan date: not stale. Missing outcome (empty).
+  { id: "1", title: "Boundary", status: "Planned", priority: "high", due_date: "2026-12-25", assigned_to: "Build Secretary Bot", category: "Business Command Center", updated_at: "2026-12-04T00:00:00Z", expected_outcome: "  " },
+  // 15 days: stale. Trailing-space category still counts. Missing outcome (null).
+  { id: "2", title: "Stale BCC", status: "In Progress", priority: "medium", due_date: null, assigned_to: null, category: "Business Command Center ", updated_at: "2026-12-03T00:00:00Z", expected_outcome: null },
+  { id: "3", title: "Blocked app", status: "Blocked", priority: "high", due_date: "2026-12-20", assigned_to: "Tasky", category: "Wellness App", updated_at: "2026-12-17T00:00:00Z", expected_outcome: "Ships" },
+  { id: "4", title: "Site page", status: "Planned", priority: "low", due_date: null, assigned_to: " ", category: "Website", updated_at: "2026-11-01T00:00:00Z", expected_outcome: "Live" },
+  // Non-build category and Done build task are excluded.
+  { id: "5", title: "Ops", status: "Planned", priority: "low", due_date: null, assigned_to: null, category: "Operations", updated_at: "2026-11-01T00:00:00Z", expected_outcome: null },
+  { id: "6", title: "Done build", status: "Done", priority: "low", due_date: null, assigned_to: null, category: "Website", updated_at: "2026-11-01T00:00:00Z", expected_outcome: null },
+];
+
+Deno.test("summarizeBuildRecords filters build categories, stale boundary, missing outcome", () => {
+  const ev = summarizeBuildRecords(buildTasks, "2026-12-18", "t");
+  assertEquals(ev.total_open, 4, "build open only");
+  assertEquals(ev.stale_count, 2, "exactly 14 days is not stale");
+  assertEquals(ev.stale_tasks.map((x) => x.id), ["4", "2"], "stale oldest first");
+  assertEquals(ev.undated_count, 2, "undated");
+  assertEquals(ev.unassigned_count, 2, "unassigned");
+  assertEquals(ev.missing_outcome_count, 2, "null and empty outcome");
+  assertEquals(ev.blocked_count, 1, "blocked");
+  assertEquals(ev.by_category["Business Command Center"].open, 2, "trailing space category");
+  assertEquals(ev.by_category["Wellness App"].blocked, 1, "app blocked");
+  if (!ev.agenda_draft.includes("draft only")) throw new Error("agenda must be marked draft");
+  assertEquals(summarizeBuildRecords([], "2026-12-18", "t").total_open, 0, "empty");
+});
+
+Deno.test("verifyBuildEvidence ignores JSON key order and agenda draft, fails on drift", () => {
+  const ev = summarizeBuildRecords(buildTasks, "2026-12-18", "t");
+  const reported = {
+    ...ev,
+    agenda_draft: "different derived text",
+    by_category: Object.fromEntries(Object.entries(ev.by_category).reverse().map(([k, v]) =>
+      [k, Object.fromEntries(Object.entries(v).reverse())])),
+  };
+  const v = verifyBuildEvidence("job-1", reported, ev, "t");
+  assertEquals(v.verified, true, "key order/agenda is not a mismatch");
+  assertEquals(v.mismatches, [], "no mismatches");
+  const changed = summarizeBuildRecords(buildTasks.slice(1), "2026-12-18", "t");
+  assertEquals(verifyBuildEvidence("job-1", ev, changed, "t").verified, false, "drift");
+  assertEquals(verifyBuildEvidence("job-1", null, ev, "t").verified, false, "missing");
+});
+
+Deno.test("build allowlist and idempotency key", () => {
+  assertEquals(isAllowedActionType("build_records_scan"), true, "build allowed");
+  assertEquals(isAllowedActionType("boss_verify_build_scan"), true, "boss build allowed");
+  assertEquals(isAllowedActionType("github_merge"), false, "no github action");
+  const key = buildScanIdempotencyKey("11111111-1111-4111-8111-111111111111", "2026-12-18");
+  assertEquals(key, "build-scan:11111111-1111-4111-8111-111111111111:2026-12-18", "key");
   if (key.length < 8 || key.length > 160) throw new Error(`key length ${key.length} outside 8-160`);
 });

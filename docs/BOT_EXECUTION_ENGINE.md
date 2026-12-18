@@ -432,3 +432,50 @@ twice, then run_queue. Proof: both jobs completed, PM job
 Rollback: undeploy the updated worker, drop `enqueue_pm_scan`, and
 restore claim/complete/reaper RPCs from the Secretary migration. The
 migration alters no data.
+
+
+## Build Secretary slice (build_records_scan)
+
+Approved by Christina 2026-12-18 after Deadline, Tasky, Brainy,
+Secretary, and Program Manager proofs. Read-only development-tracking
+report over build-category tasks — Business Command Center, Wellness
+App, Website (category trimmed before matching, so the live
+`Business Command Center ` trailing-space variant counts): open,
+stale (open, untouched >14 days; exactly 14 is not stale), undated,
+unassigned, missing `expected_outcome` (null or blank), blocked,
+per-category counts, stale/blocked lists capped 25 oldest first, and
+a deterministic agenda draft in evidence (draft only, excluded from
+Boss comparison as derived text). **Slice 1 has no GitHub access:
+Build Secretary never reads/writes GitHub, merges, deploys,
+publishes, sends, or spends.** Any GitHub action is a separate
+explicitly approved future slice. Decisions home stays job output;
+nothing new is stored.
+
+- **Allowlist:** twelve types now — the ten above plus
+  `build_records_scan`, `boss_verify_build_scan` — in all four
+  places. Complete RPC validates Build Secretary evidence: action,
+  scanned_at, scan_date matching the job payload,
+  total_open/stale/missing-outcome counts non-negative integers,
+  by_category object present.
+- **Boss verification:** recounts counts/lists with canonical
+  (sorted-key) comparison; stamps `verified_by='Boss Bot'` only on
+  exact match.
+
+Pieces: migration
+`supabase/migrations/20261218210000_build_records_scan.sql`, worker
+dispatch + `enqueue_build_scan` action, pure logic + tests. No new
+tables; `tasks.category/status/priority/due_date/assigned_to/title/
+updated_at/expected_outcome` confirmed in the 2026-12-16 live checks
+and Brainy's live category breakdown. Build categories are the three
+above from live values — Christina can change the list in a later
+slice. No new schema check required before the migration paste;
+spot-check the stale list against the app at proof time.
+
+Manual trigger (secret holder only, after merge + deploy approvals):
+enqueue_build_scan with owner user_id (optional scan_date), enqueue
+twice, then run_queue. Proof: both jobs completed, Build Secretary
+job `verified_by='Boss Bot'`, audit rows, stale list spot-checked.
+
+Rollback: undeploy the updated worker, drop `enqueue_build_scan`,
+and restore claim/complete/reaper RPCs from the Program Manager
+migration. The migration alters no data.

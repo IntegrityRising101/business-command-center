@@ -2,7 +2,8 @@
 // Tasky tasky_execute_task (guarded status lifecycle + structured check),
 // Brainy brainy_analysis_scan (read-only pattern analysis), and Secretary
 // secretary_daily_report (deterministic daily report, job output only), and
-// Program Manager pm_delivery_scan (read-only delivery risk by lane),
+// Program Manager pm_delivery_scan (read-only delivery risk by lane), and
+// Build Secretary build_records_scan (read-only build records, no GitHub),
 // each with Boss verification. No publish/send/spend/deploy/security
 // action types exist in this worker.
 //
@@ -15,16 +16,19 @@
 //   POST { "action": "enqueue_brainy_scan", "user_id": "<owner uuid>", "scan_date": "YYYY-MM-DD"? }
 //   POST { "action": "enqueue_secretary_report", "user_id": "<owner uuid>", "report_date": "YYYY-MM-DD"? }
 //   POST { "action": "enqueue_pm_scan", "user_id": "<owner uuid>", "scan_date": "YYYY-MM-DD"? }
+//   POST { "action": "enqueue_build_scan", "user_id": "<owner uuid>", "scan_date": "YYYY-MM-DD"? }
 //   POST { "action": "run_queue", "batch": 5? }
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 import {
   decideTaskyOutcome,
   isAllowedActionType,
   summarizeBrainy,
+  summarizeBuildRecords,
   summarizeDeadlines,
   summarizeProgramManager,
   summarizeSecretary,
   verifyBrainyEvidence,
+  verifyBuildEvidence,
   verifyDeadlineEvidence,
   verifyPmEvidence,
   verifySecretaryEvidence,
@@ -141,6 +145,23 @@ Deno.serve(async (req) => {
       ? body.scan_date
       : null;
     const { data, error } = await admin.rpc("enqueue_pm_scan", {
+      p_user_id: userId,
+      p_scan_date: scanDate,
+      p_requested_by: "Boss Bot",
+    });
+    if (error) return json({ error: String(error.message || "Enqueue failed.") }, 400);
+    return json({ enqueued: data });
+  }
+
+  if (body?.action === "enqueue_build_scan") {
+    const userId = body?.user_id;
+    if (typeof userId !== "string" || !/^[0-9a-f-]{36}$/i.test(userId)) {
+      return json({ error: "Invalid owner identifier." }, 400);
+    }
+    const scanDate = typeof body?.scan_date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.scan_date)
+      ? body.scan_date
+      : null;
+    const { data, error } = await admin.rpc("enqueue_build_scan", {
       p_user_id: userId,
       p_scan_date: scanDate,
       p_requested_by: "Boss Bot",
@@ -311,6 +332,41 @@ Deno.serve(async (req) => {
           output = verification;
           resultText = verification.verified
             ? "Boss verification passed: Program Manager lanes and risk counts match a fresh scan."
+            : `Boss verification found mismatches: ${verification.mismatches.join("; ")}`;
+        }
+      } else if (job.action_type === "build_records_scan" || job.action_type === "boss_verify_build_scan") {
+        const scanDate = typeof job.input_payload?.scan_date === "string"
+          ? job.input_payload.scan_date
+          : today;
+        const { data: tasks, error: taskError } = await admin
+          .from("tasks")
+          .select("id,title,status,priority,due_date,assigned_to,category,updated_at,expected_outcome")
+          .eq("user_id", job.user_id)
+          .neq("status", "Done")
+          .limit(1000);
+        if (taskError) throw new Error(String(taskError.message || "Build records scan failed."));
+        const fresh = summarizeBuildRecords((tasks ?? []) as TaskRow[], scanDate, now.toISOString());
+        if (job.action_type === "build_records_scan") {
+          output = fresh;
+          resultText =
+            `Build Secretary records scan complete: ${fresh.total_open} open build task(s), ` +
+            `${fresh.stale_count} stale, ${fresh.undated_count} undated, ` +
+            `${fresh.unassigned_count} unassigned, ${fresh.missing_outcome_count} missing expected outcome, ` +
+            `${fresh.blocked_count} blocked.`;
+        } else {
+          const parentId = job.parent_job_id ?? job.input_payload?.parent_job_id;
+          if (typeof parentId !== "string") throw new Error("Verification job has no parent job.");
+          const { data: parent, error: parentError } = await admin
+            .from("bot_jobs")
+            .select("id,output_payload,status")
+            .eq("id", parentId)
+            .eq("user_id", job.user_id)
+            .single();
+          if (parentError || !parent) throw new Error("Parent build_records_scan job not found.");
+          const verification = verifyBuildEvidence(parentId, parent.output_payload, fresh, now.toISOString());
+          output = verification;
+          resultText = verification.verified
+            ? "Boss verification passed: Build Secretary counts and lists match a fresh scan."
             : `Boss verification found mismatches: ${verification.mismatches.join("; ")}`;
         }
       } else if (job.action_type === "tasky_execute_task") {

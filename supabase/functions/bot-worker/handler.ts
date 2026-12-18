@@ -1,4 +1,4 @@
-// Pure handler logic for the Bot Execution Engine (Deadline + Tasky + Brainy + Secretary + Program Manager).
+// Pure handler logic for the Bot Execution Engine (Deadline + Tasky + Brainy + Secretary + Program Manager + Build Secretary).
 // No I/O here so it can be unit-tested without Supabase or Deno globals.
 
 export interface TaskRow {
@@ -12,6 +12,7 @@ export interface TaskRow {
   created_at?: string | null;
   updated_at?: string | null;
   completed_at?: string | null;
+  expected_outcome?: string | null;
 }
 
 export interface DeadlineEvidence {
@@ -144,6 +145,8 @@ export const ALLOWED_ACTION_TYPES = [
   "boss_verify_secretary_report",
   "pm_delivery_scan",
   "boss_verify_pm_scan",
+  "build_records_scan",
+  "boss_verify_build_scan",
 ] as const;
 export type AllowedActionType = (typeof ALLOWED_ACTION_TYPES)[number];
 
@@ -726,6 +729,186 @@ export function verifyPmEvidence(
   }
   return {
     action: "boss_verify_pm_scan",
+    verified: mismatches.length === 0,
+    verified_at: verifiedAt,
+    parent_job_id: parentJobId,
+    reported_total_open: rep.total_open ?? null,
+    fresh_total_open: fresh.total_open,
+    mismatches,
+  };
+}
+
+
+// ---------------------------------------------------------------------------
+// Build Secretary slice: build_records_scan + boss_verify_build_scan
+// Read-only development-tracking report over build-category tasks.
+// Slice 1 has NO GitHub access: never reads/writes GitHub, merges, deploys,
+// publishes, sends, or spends. Agenda text is a deterministic draft only.
+// ---------------------------------------------------------------------------
+
+export const BUILD_CATEGORIES = [
+  "Business Command Center",
+  "Wellness App",
+  "Website",
+] as const;
+
+export interface BuildTaskBrief {
+  id: string; title: string; category: string; status: string;
+  priority: string | null; due_date: string | null;
+  assigned_to: string | null; updated_at: string | null;
+}
+
+export interface BuildCategoryCounts {
+  open: number; stale: number; undated: number;
+  unassigned: number; missing_outcome: number; blocked: number;
+}
+
+export interface BuildEvidence {
+  action: "build_records_scan";
+  scanned_at: string;
+  scan_date: string;
+  build_categories: string[];
+  total_open: number;
+  stale_count: number;
+  undated_count: number;
+  unassigned_count: number;
+  missing_outcome_count: number;
+  blocked_count: number;
+  by_category: Record<string, BuildCategoryCounts>;
+  stale_tasks: BuildTaskBrief[];
+  blocked_tasks: BuildTaskBrief[];
+  agenda_draft: string;
+  truncated: boolean;
+}
+
+export function buildScanIdempotencyKey(userId: string, scanDate: string): string {
+  return `build-scan:${userId}:${scanDate}`;
+}
+
+const BUILD_LIST_CAP = 25;
+const STALE_MS = 14 * 24 * 60 * 60 * 1000;
+
+function buildCategory(category: string | null | undefined): string | null {
+  if (!category) return null;
+  const trimmed = category.trim();
+  return (BUILD_CATEGORIES as readonly string[]).includes(trimmed) ? trimmed : null;
+}
+
+function isStaleBuildTask(t: TaskRow, scanDate: string): boolean {
+  if (!t.updated_at) return false;
+  const updated = Date.parse(t.updated_at);
+  if (Number.isNaN(updated)) return false;
+  // Exactly 14 days untouched is not stale; more than 14 days is.
+  return Date.parse(`${scanDate}T00:00:00Z`) - updated > STALE_MS;
+}
+
+function missingOutcome(t: TaskRow): boolean {
+  return !t.expected_outcome || !t.expected_outcome.trim();
+}
+
+export function summarizeBuildRecords(
+  tasks: TaskRow[],
+  scanDate: string,
+  scannedAt: string,
+): BuildEvidence {
+  const open = tasks.filter((t) => t.status !== "Done" && buildCategory(t.category) !== null);
+  const byCategory: Record<string, BuildCategoryCounts> = {};
+  for (const c of BUILD_CATEGORIES) {
+    byCategory[c] = { open: 0, stale: 0, undated: 0, unassigned: 0, missing_outcome: 0, blocked: 0 };
+  }
+  for (const t of open) {
+    const entry = byCategory[buildCategory(t.category) as string];
+    entry.open += 1;
+    if (isStaleBuildTask(t, scanDate)) entry.stale += 1;
+    if (!t.due_date) entry.undated += 1;
+    if (!t.assigned_to || !t.assigned_to.trim()) entry.unassigned += 1;
+    if (missingOutcome(t)) entry.missing_outcome += 1;
+    if (t.status === "Blocked") entry.blocked += 1;
+  }
+  const brief = (t: TaskRow): BuildTaskBrief => ({
+    id: t.id, title: t.title, category: buildCategory(t.category) as string,
+    status: t.status, priority: t.priority, due_date: t.due_date,
+    assigned_to: t.assigned_to, updated_at: t.updated_at ?? null,
+  });
+  const oldestFirst = (a: TaskRow, b: TaskRow) =>
+    String(a.updated_at ?? "9999-12-31").localeCompare(String(b.updated_at ?? "9999-12-31")) ||
+    a.title.localeCompare(b.title) || a.id.localeCompare(b.id);
+  const stale = open.filter((t) => isStaleBuildTask(t, scanDate));
+  const blocked = open.filter((t) => t.status === "Blocked");
+  const staleBriefs = [...stale].sort(oldestFirst).slice(0, BUILD_LIST_CAP).map(brief);
+  const blockedBriefs = [...blocked].sort(oldestFirst).slice(0, BUILD_LIST_CAP).map(brief);
+  const agendaLines = [
+    `Build agenda draft for ${scanDate} (draft only — nothing sent or scheduled):`,
+    `- ${open.length} open build task(s); ${stale.length} stale, ${blocked.length} blocked.`,
+  ];
+  for (const b of blockedBriefs.slice(0, 5)) agendaLines.push(`- Blocked: ${b.title} (${b.category})`);
+  for (const b of staleBriefs.slice(0, 5)) agendaLines.push(`- Stale: ${b.title} (${b.category})`);
+  return {
+    action: "build_records_scan",
+    scanned_at: scannedAt,
+    scan_date: scanDate,
+    build_categories: [...BUILD_CATEGORIES],
+    total_open: open.length,
+    stale_count: stale.length,
+    undated_count: open.filter((t) => !t.due_date).length,
+    unassigned_count: open.filter((t) => !t.assigned_to || !t.assigned_to.trim()).length,
+    missing_outcome_count: open.filter(missingOutcome).length,
+    blocked_count: blocked.length,
+    by_category: byCategory,
+    stale_tasks: staleBriefs,
+    blocked_tasks: blockedBriefs,
+    agenda_draft: agendaLines.join("\n"),
+    truncated: stale.length > BUILD_LIST_CAP || blocked.length > BUILD_LIST_CAP,
+  };
+}
+
+export interface BuildVerificationResult {
+  action: "boss_verify_build_scan";
+  verified: boolean;
+  verified_at: string;
+  parent_job_id: string;
+  reported_total_open: number | null;
+  fresh_total_open: number;
+  mismatches: string[];
+}
+
+// Boss recounts build records; canonical compare so by_category key order
+// (jsonb) never causes false mismatches. agenda_draft is derived text and
+// is excluded from comparison, per the approved draft spec.
+export function verifyBuildEvidence(
+  parentJobId: string,
+  reported: unknown,
+  fresh: BuildEvidence,
+  verifiedAt: string,
+): BuildVerificationResult {
+  const mismatches: string[] = [];
+  const rep = (reported ?? {}) as Partial<BuildEvidence>;
+  if (rep.action !== "build_records_scan") mismatches.push("evidence.action is not build_records_scan");
+  if (!rep.scanned_at) mismatches.push("evidence.scanned_at missing");
+  if (rep.scan_date !== fresh.scan_date) {
+    mismatches.push(`scan_date: reported ${rep.scan_date ?? "null"}, fresh ${fresh.scan_date}`);
+  }
+  const countFields = [
+    "total_open", "stale_count", "undated_count",
+    "unassigned_count", "missing_outcome_count", "blocked_count",
+  ] as const;
+  for (const f of countFields) {
+    if (rep[f] !== fresh[f]) mismatches.push(`${f}: reported ${rep[f] ?? "null"}, fresh ${fresh[f]}`);
+  }
+  if (canonicalJson(rep.build_categories ?? null) !== canonicalJson(fresh.build_categories)) {
+    mismatches.push("build_categories do not match");
+  }
+  if (canonicalJson(rep.by_category ?? null) !== canonicalJson(fresh.by_category)) {
+    mismatches.push(`by_category: reported ${canonicalJson(rep.by_category ?? null)}, fresh ${canonicalJson(fresh.by_category)}`);
+  }
+  if (canonicalJson(rep.stale_tasks ?? null) !== canonicalJson(fresh.stale_tasks)) {
+    mismatches.push("stale_tasks do not match a fresh scan");
+  }
+  if (canonicalJson(rep.blocked_tasks ?? null) !== canonicalJson(fresh.blocked_tasks)) {
+    mismatches.push("blocked_tasks do not match a fresh scan");
+  }
+  return {
+    action: "boss_verify_build_scan",
     verified: mismatches.length === 0,
     verified_at: verifiedAt,
     parent_job_id: parentJobId,
