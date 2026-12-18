@@ -392,3 +392,43 @@ mismatch.
 Rollback: undeploy the updated worker, drop `enqueue_secretary_report`,
 and restore claim/complete/reaper RPCs from the Brainy migration. The
 migration alters no data.
+
+
+## Program Manager slice (pm_delivery_scan)
+
+Approved by Christina 2026-12-18 after Deadline, Tasky, Brainy, and
+Secretary proofs. Read-only delivery-risk report: open tasks grouped by
+lane = `tasks.category` (exact live values; blank category bucketed as
+`(uncategorized)`), per-lane open/overdue/blocked/unassigned/undated,
+risk list (blocked + overdue high-priority, capped 25), and
+multi-assignee handoff candidates (comma-containing `assigned_to`,
+capped 25) — flagged only. **Program Manager never reassigns,
+reschedules, publishes, sends, spends, or deploys.** Boundary: Boss
+assigns/verifies, Program Manager reports delivery risk, Build
+Secretary records build detail.
+
+- **Allowlist:** ten types now — the eight above plus
+  `pm_delivery_scan`, `boss_verify_pm_scan` — in all four places.
+  Complete RPC validates PM evidence: action, scanned_at, scan_date
+  matching the job payload, total_open/risk/multi counts non-negative
+  integers, lanes object present.
+- **Boss verification:** recounts lanes/risks/multi-assignees with
+  canonical (sorted-key) comparison; stamps `verified_by='Boss Bot'`
+  only on exact match.
+
+Pieces: migration
+`supabase/migrations/20261218200000_pm_delivery_scan.sql`, worker
+dispatch + `enqueue_pm_scan` action, pure logic + tests. No new
+tables; `tasks.category/status/priority/due_date/assigned_to/title`
+confirmed in the 2026-12-16 live checks and Brainy's live category
+breakdown. No new schema check required before the migration paste;
+spot-check one lane count against the app at proof time.
+
+Manual trigger (secret holder only, after merge + deploy approvals):
+enqueue_pm_scan with owner user_id (optional scan_date), enqueue
+twice, then run_queue. Proof: both jobs completed, PM job
+`verified_by='Boss Bot'`, audit rows, one lane spot-checked.
+
+Rollback: undeploy the updated worker, drop `enqueue_pm_scan`, and
+restore claim/complete/reaper RPCs from the Secretary migration. The
+migration alters no data.

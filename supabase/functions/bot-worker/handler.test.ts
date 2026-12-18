@@ -5,13 +5,16 @@ import {
   deadlineScanIdempotencyKey,
   decideTaskyOutcome,
   isAllowedActionType,
+  pmScanIdempotencyKey,
   secretaryReportIdempotencyKey,
   summarizeBrainy,
   summarizeDeadlines,
+  summarizeProgramManager,
   summarizeSecretary,
   taskyTaskIdempotencyKey,
   verifyBrainyEvidence,
   verifyDeadlineEvidence,
+  verifyPmEvidence,
   verifySecretaryEvidence,
   verifyTaskyEvidence,
   type BotJobRow,
@@ -228,5 +231,48 @@ Deno.test("verifySecretaryEvidence passes on match incl. reordered keys/titles, 
 Deno.test("secretary idempotency key is stable per owner per day and within live limits", () => {
   const key = secretaryReportIdempotencyKey("11111111-1111-4111-8111-111111111111", "2026-12-18");
   assertEquals(key, "secretary-report:11111111-1111-4111-8111-111111111111:2026-12-18", "key");
+  if (key.length < 8 || key.length > 160) throw new Error(`key length ${key.length} outside 8-160`);
+});
+
+
+const pmTasks: TaskRow[] = [
+  { id: "1", title: "Blocked ops", status: "Blocked", priority: "low", due_date: "2026-12-25", assigned_to: "Tasky", category: "Operations" },
+  { id: "2", title: "Overdue high", status: "Planned", priority: "high", due_date: "2026-12-10", assigned_to: "Brainy, Scout, Doc", category: "Operations" },
+  { id: "3", title: "Overdue low", status: "Planned", priority: "low", due_date: "2026-12-10", assigned_to: null, category: "Books" },
+  { id: "4", title: "Undated blank lane", status: "In Progress", priority: null, due_date: null, assigned_to: "  ", category: " " },
+  { id: "5", title: "Done blocked", status: "Done", priority: "high", due_date: "2026-12-01", assigned_to: "Tasky, Brainy", category: "Books" },
+];
+
+Deno.test("summarizeProgramManager lanes, risk, and multi-assignee flags", () => {
+  const ev = summarizeProgramManager(pmTasks, "2026-12-18", "t");
+  assertEquals(ev.total_open, 4, "total open");
+  assertEquals(ev.lanes["Operations"], { open: 2, overdue: 1, blocked: 1, unassigned: 0, undated: 0 }, "ops lane");
+  assertEquals(ev.lanes["Books"], { open: 1, overdue: 1, blocked: 0, unassigned: 1, undated: 0 }, "books lane");
+  assertEquals(ev.lanes["(uncategorized)"], { open: 1, overdue: 0, blocked: 0, unassigned: 1, undated: 1 }, "blank lane");
+  assertEquals(ev.risk_tasks.map((x) => x.id), ["2", "1"], "risk = blocked + overdue high only");
+  assertEquals(ev.multi_assignee_tasks.map((x) => x.id), ["2"], "multi assignee");
+  assertEquals(summarizeProgramManager([], "2026-12-18", "t").total_open, 0, "empty");
+});
+
+Deno.test("verifyPmEvidence ignores JSON key order in lanes, fails on drift", () => {
+  const ev = summarizeProgramManager(pmTasks, "2026-12-18", "t");
+  const reported = {
+    ...ev,
+    lanes: Object.fromEntries(Object.entries(ev.lanes).reverse().map(([k, v]) =>
+      [k, Object.fromEntries(Object.entries(v).reverse())])),
+  };
+  const v = verifyPmEvidence("job-1", reported, ev, "t");
+  assertEquals(v.verified, true, "key order is not a mismatch");
+  assertEquals(v.mismatches, [], "no mismatches");
+  const changed = summarizeProgramManager(pmTasks.slice(1), "2026-12-18", "t");
+  assertEquals(verifyPmEvidence("job-1", ev, changed, "t").verified, false, "drift");
+  assertEquals(verifyPmEvidence("job-1", null, ev, "t").verified, false, "missing");
+});
+
+Deno.test("pm allowlist and idempotency key", () => {
+  assertEquals(isAllowedActionType("pm_delivery_scan"), true, "pm allowed");
+  assertEquals(isAllowedActionType("boss_verify_pm_scan"), true, "boss pm allowed");
+  const key = pmScanIdempotencyKey("11111111-1111-4111-8111-111111111111", "2026-12-18");
+  assertEquals(key, "pm-scan:11111111-1111-4111-8111-111111111111:2026-12-18", "key");
   if (key.length < 8 || key.length > 160) throw new Error(`key length ${key.length} outside 8-160`);
 });
