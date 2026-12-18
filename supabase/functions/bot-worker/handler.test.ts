@@ -3,6 +3,7 @@ import {
   brainyScanIdempotencyKey,
   buildScanIdempotencyKey,
   cheerWinsIdempotencyKey,
+  docScanIdempotencyKey,
   chicagoDate,
   deadlineScanIdempotencyKey,
   decideTaskyOutcome,
@@ -14,6 +15,7 @@ import {
   summarizeBrainy,
   summarizeBuildRecords,
   summarizeCheer,
+  summarizeDocMetadata,
   summarizeDeadlines,
   summarizeProgramManager,
   summarizeSecretary,
@@ -22,6 +24,7 @@ import {
   verifyBrainyEvidence,
   verifyBuildEvidence,
   verifyCheerEvidence,
+  verifyDocEvidence,
   verifyDeadlineEvidence,
   verifyPmEvidence,
   verifySecretaryEvidence,
@@ -465,5 +468,59 @@ Deno.test("cheer allowlist and idempotency key", () => {
   assertEquals(isAllowedActionType("publish_post"), false, "no publish action");
   const key = cheerWinsIdempotencyKey("11111111-1111-4111-8111-111111111111", "2026-12-18");
   assertEquals(key, "cheer-wins:11111111-1111-4111-8111-111111111111:2026-12-18", "key");
+  if (key.length < 8 || key.length > 160) throw new Error(`key length ${key.length} outside 8-160`);
+});
+
+
+const docObjects = [
+  { path: "Needs Review/aaa-old.pdf", size_bytes: 100, created_at: "2026-11-01T00:00:00Z", updated_at: null },
+  { path: "Needs Review/bbb-new.pdf", size_bytes: 200, created_at: "2026-12-01T00:00:00Z", updated_at: null },
+  { path: "Needs Review/.folder", size_bytes: 6, created_at: "2026-11-01T00:00:00Z", updated_at: null },
+  { path: "Books & Publishing/Nested/chapter.docx", size_bytes: 300, created_at: "2026-11-15T00:00:00Z", updated_at: null },
+  { path: "loose-root.txt", size_bytes: 50, created_at: "2026-10-01T00:00:00Z", updated_at: null },
+  { path: ".hidden", size_bytes: 1, created_at: "2026-10-01T00:00:00Z", updated_at: null },
+];
+
+Deno.test("summarizeDocMetadata counts folders, backlog, root, placeholders, bytes", () => {
+  const ev = summarizeDocMetadata(docObjects, "2026-12-18", "t");
+  assertEquals(ev.total_objects, 4, "placeholders/hidden excluded");
+  assertEquals(ev.total_bytes, 650, "bytes");
+  assertEquals(ev.folders, { "Needs Review": 2, "Books & Publishing": 1, "(root)": 1 }, "top folders incl nested");
+  assertEquals(ev.needs_review_count, 2, "backlog");
+  assertEquals(ev.unfiled_count, 1, "root unfiled");
+  assertEquals(ev.placeholder_count, 2, "placeholders separate");
+  assertEquals(ev.oldest_unfiled.map((x) => x.path),
+    ["loose-root.txt", "Needs Review/aaa-old.pdf", "Needs Review/bbb-new.pdf"], "oldest first");
+  assertEquals(ev.contents_read, false, "metadata only");
+  assertEquals(ev.modified, false, "never modifies");
+  assertEquals(ev.bucket, "private-documents", "bucket");
+  assertEquals(summarizeDocMetadata([], "2026-12-18", "t").total_objects, 0, "empty");
+});
+
+Deno.test("verifyDocEvidence ignores JSON key order, fails on drift or contents/modified", () => {
+  const ev = summarizeDocMetadata(docObjects, "2026-12-18", "t");
+  const reported = {
+    ...ev,
+    folders: Object.fromEntries(Object.entries(ev.folders).reverse()),
+    oldest_unfiled: ev.oldest_unfiled.map((x) => Object.fromEntries(Object.entries(x).reverse())),
+  };
+  const v = verifyDocEvidence("job-1", reported, ev, "t");
+  assertEquals(v.verified, true, "key order is not a mismatch");
+  assertEquals(v.mismatches, [], "no mismatches");
+  const changed = summarizeDocMetadata(docObjects.slice(1), "2026-12-18", "t");
+  assertEquals(verifyDocEvidence("job-1", ev, changed, "t").verified, false, "drift");
+  assertEquals(verifyDocEvidence("job-1", { ...ev, contents_read: true }, ev, "t").verified, false, "contents rejected");
+  assertEquals(verifyDocEvidence("job-1", { ...ev, modified: true }, ev, "t").verified, false, "modified rejected");
+  assertEquals(verifyDocEvidence("job-1", null, ev, "t").verified, false, "missing");
+});
+
+Deno.test("doc allowlist and idempotency key", () => {
+  assertEquals(isAllowedActionType("doc_metadata_scan"), true, "doc allowed");
+  assertEquals(isAllowedActionType("boss_verify_doc_scan"), true, "boss doc allowed");
+  assertEquals(isAllowedActionType("doc_move_file"), false, "no move action");
+  assertEquals(isAllowedActionType("doc_delete_file"), false, "no delete action");
+  assertEquals(isAllowedActionType("doc_read_contents"), false, "no content read action");
+  const key = docScanIdempotencyKey("11111111-1111-4111-8111-111111111111", "2026-12-18");
+  assertEquals(key, "doc-scan:11111111-1111-4111-8111-111111111111:2026-12-18", "key");
   if (key.length < 8 || key.length > 160) throw new Error(`key length ${key.length} outside 8-160`);
 });

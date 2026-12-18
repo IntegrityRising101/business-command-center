@@ -6,7 +6,9 @@
 // Build Secretary build_records_scan (read-only build records, no GitHub),
 // Security Monitor security_board_scan (read-only board + job log;
 // never inspects live policies or changes security settings), and Cheer
-// cheer_wins_verify (read-only Done-vs-wins matching; NEVER posts), each
+// cheer_wins_verify (read-only Done-vs-wins matching; NEVER posts), and Doc
+// doc_metadata_scan (storage metadata only; never reads contents or
+// moves/renames/deletes), each
 // with Boss verification. No publish/send/spend/deploy/security-change
 // action types exist in this worker.
 //
@@ -22,6 +24,7 @@
 //   POST { "action": "enqueue_build_scan", "user_id": "<owner uuid>", "scan_date": "YYYY-MM-DD"? }
 //   POST { "action": "enqueue_security_scan", "user_id": "<owner uuid>", "scan_date": "YYYY-MM-DD"? }
 //   POST { "action": "enqueue_cheer_verify", "user_id": "<owner uuid>", "scan_date": "YYYY-MM-DD"? }
+//   POST { "action": "enqueue_doc_scan", "user_id": "<owner uuid>", "scan_date": "YYYY-MM-DD"? }
 //   POST { "action": "run_queue", "batch": 5? }
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 import {
@@ -30,6 +33,8 @@ import {
   summarizeBrainy,
   summarizeBuildRecords,
   summarizeCheer,
+  summarizeDocMetadata,
+  DOC_BUCKET,
   summarizeDeadlines,
   summarizeProgramManager,
   summarizeSecretary,
@@ -37,6 +42,7 @@ import {
   verifyBrainyEvidence,
   verifyBuildEvidence,
   verifyCheerEvidence,
+  verifyDocEvidence,
   verifyDeadlineEvidence,
   verifyPmEvidence,
   verifySecretaryEvidence,
@@ -45,6 +51,7 @@ import {
   type BotJobRow,
   type TaskCheck,
   type TaskRow,
+  type DocObjectRow,
   type WinRow,
 } from "./handler.ts";
 
@@ -206,6 +213,23 @@ Deno.serve(async (req) => {
       ? body.scan_date
       : null;
     const { data, error } = await admin.rpc("enqueue_cheer_verify", {
+      p_user_id: userId,
+      p_scan_date: scanDate,
+      p_requested_by: "Boss Bot",
+    });
+    if (error) return json({ error: String(error.message || "Enqueue failed.") }, 400);
+    return json({ enqueued: data });
+  }
+
+  if (body?.action === "enqueue_doc_scan") {
+    const userId = body?.user_id;
+    if (typeof userId !== "string" || !/^[0-9a-f-]{36}$/i.test(userId)) {
+      return json({ error: "Invalid owner identifier." }, 400);
+    }
+    const scanDate = typeof body?.scan_date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.scan_date)
+      ? body.scan_date
+      : null;
+    const { data, error } = await admin.rpc("enqueue_doc_scan", {
       p_user_id: userId,
       p_scan_date: scanDate,
       p_requested_by: "Boss Bot",
@@ -511,6 +535,59 @@ Deno.serve(async (req) => {
           output = verification;
           resultText = verification.verified
             ? "Boss verification passed: Cheer Done-vs-wins counts and lists match a fresh scan."
+            : `Boss verification found mismatches: ${verification.mismatches.join("; ")}`;
+        }
+      } else if (job.action_type === "doc_metadata_scan" || job.action_type === "boss_verify_doc_scan") {
+        const scanDate = typeof job.input_payload?.scan_date === "string"
+          ? job.input_payload.scan_date
+          : today;
+        // Metadata ONLY: recursive Storage list under the owner prefix.
+        // No download, no signed URLs, no move/rename/delete calls exist
+        // in this branch. Folder entries have id=null in list results.
+        const objects: DocObjectRow[] = [];
+        const walk = async (folder: string, depth: number): Promise<void> => {
+          if (depth > 8 || objects.length >= 1000) return;
+          const prefix = [job.user_id, folder].filter(Boolean).join("/");
+          const { data, error } = await admin.storage.from(DOC_BUCKET).list(prefix, {
+            limit: 1000, sortBy: { column: "name", order: "asc" },
+          });
+          if (error) throw new Error(String(error.message || "Storage metadata list failed (check bucket private-documents)."));
+          for (const item of data ?? []) {
+            if (!item.name) continue;
+            const rel = [folder, item.name].filter(Boolean).join("/");
+            if (!item.id) { await walk(rel, depth + 1); continue; }
+            objects.push({
+              path: rel,
+              size_bytes: typeof item.metadata?.size === "number" ? item.metadata.size : null,
+              created_at: item.created_at ?? null,
+              updated_at: item.updated_at ?? null,
+            });
+            if (objects.length >= 1000) return;
+          }
+        };
+        await walk("", 0);
+        const fresh = summarizeDocMetadata(objects, scanDate, now.toISOString());
+        if (job.action_type === "doc_metadata_scan") {
+          output = fresh;
+          resultText =
+            `Doc metadata scan complete: ${fresh.total_objects} object(s) in ${fresh.bucket}, ` +
+            `${fresh.total_bytes} byte(s), ${Object.keys(fresh.folders).length} top folder(s), ` +
+            `${fresh.needs_review_count} in Needs Review, ${fresh.unfiled_count} unfiled at root. ` +
+            `Metadata only; nothing read, moved, renamed, or deleted.`;
+        } else {
+          const parentId = job.parent_job_id ?? job.input_payload?.parent_job_id;
+          if (typeof parentId !== "string") throw new Error("Verification job has no parent job.");
+          const { data: parent, error: parentError } = await admin
+            .from("bot_jobs")
+            .select("id,output_payload,status")
+            .eq("id", parentId)
+            .eq("user_id", job.user_id)
+            .single();
+          if (parentError || !parent) throw new Error("Parent doc_metadata_scan job not found.");
+          const verification = verifyDocEvidence(parentId, parent.output_payload, fresh, now.toISOString());
+          output = verification;
+          resultText = verification.verified
+            ? "Boss verification passed: Doc metadata counts and folders match a fresh scan."
             : `Boss verification found mismatches: ${verification.mismatches.join("; ")}`;
         }
       } else if (job.action_type === "tasky_execute_task") {
