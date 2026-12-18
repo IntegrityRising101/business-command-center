@@ -584,3 +584,80 @@ spot-checked with Christina, nothing posted.
 Rollback: undeploy the updated worker, drop `enqueue_cheer_verify`,
 and restore claim/complete/reaper RPCs from the Security migration.
 The migration alters no data.
+
+
+## Doc slice (doc_metadata_scan)
+
+`doc_metadata_scan` + `boss_verify_doc_scan`, approved by Christina
+2026-12-18 after Deadline, Tasky, Brainy, Secretary, Program Manager,
+Build Secretary, Security Monitor, and Cheer proofs. Read-only Supabase
+Storage **metadata** scan of the owner's folder in bucket
+`private-documents`. Repo evidence: `src/App.jsx` Document Center lists
+`<user_id>/<folder>/<uuid>-<name>` in `private-documents`, standard
+folders are Business Plans & Policies, Books & Publishing, Academy
+Courses & Workbooks, Marketing & Brand Assets, Finance &
+Administration, Completed & Archived, and **Needs Review** (the
+auto-sort fallback); the archived storage migration creates the
+non-public bucket with owner-prefix policies. Evidence: total
+objects/bytes, counts per top folder (nested paths count under their
+top folder, root files under `(root)`), Needs Review backlog,
+root-unfiled count, folder placeholders (`.folder`/dotfiles) counted
+separately, oldest unfiled (root + Needs Review) capped 25 with
+path/date/size only. **HARD LINES: Doc never downloads or reads file
+contents and never moves, renames, deletes, shares, or publishes — no
+such action exists in the worker.** Evidence carries
+`contents_read:false` and `modified:false`, enforced in the complete
+RPC. Slice 1 reports the live taxonomy as-is; organizing is a later
+slice in small owner-approved batches, and content summaries need new
+privacy approval.
+
+- **Allowlist:** eighteen types now — the sixteen above plus
+  `doc_metadata_scan`, `boss_verify_doc_scan` — in all four places.
+  Complete RPC validates Doc evidence: action, scanned_at, scan_date
+  matching the job payload, bucket `private-documents`,
+  `contents_read=false`, `modified=false`, folders object, headline
+  counts non-negative integers.
+- **Boss verification:** re-lists metadata and recounts with canonical
+  (sorted-key) comparison; stamps `verified_by='Boss Bot'` only on
+  exact match.
+- **Worker read path:** recursive Storage `list` under the owner
+  prefix (depth ≤ 8, cap 1,000 objects) with the service role — no
+  download, no signed URLs. Migration also grants service_role select
+  on `storage.buckets`/`storage.objects` up front.
+
+Pieces: migration
+`supabase/migrations/20261218240000_doc_metadata_scan.sql`, worker
+dispatch + `enqueue_doc_scan` action, pure logic + tests. No new
+tables.
+
+**SCHEMA CHECK — Christina runs BEFORE the migration is pasted**
+(live bucket/folder values are repo-evidenced, not yet live-confirmed;
+the Cheer lesson). Read-only, in Supabase SQL Editor, paste results
+back for reconciliation:
+
+```sql
+select id, name, public from storage.buckets order by id;
+select bucket_id, (storage.foldername(name))[1] as owner_prefix,
+       (storage.foldername(name))[2] as top_folder, count(*) as objects
+from storage.objects
+group by 1, 2, 3 order by 1, 2, 3;
+select bucket_id, name, created_at,
+       metadata ->> 'size' as size_bytes
+from storage.objects order by created_at limit 5;
+```
+
+Expected: a non-public `private-documents` bucket; owner_prefix equal
+to Christina's user_id; top_folder values among the standard folders
+(including `Needs Review`) or null for root files. If the bucket name,
+owner scoping, or folder names differ live, stop and reconcile the
+worker/migration before pasting — do not paste first.
+
+Manual trigger (secret holder only, after schema check + merge +
+deploy approvals): enqueue_doc_scan with owner user_id (optional
+scan_date), enqueue twice, then run_queue. Proof: both jobs completed,
+Doc job `verified_by='Boss Bot'`, audit rows, folder counts
+spot-checked in the Supabase Storage UI, nothing read or modified.
+
+Rollback: undeploy the updated worker, drop `enqueue_doc_scan`, and
+restore claim/complete/reaper RPCs from the Cheer migration. The
+migration alters no data.

@@ -151,6 +151,8 @@ export const ALLOWED_ACTION_TYPES = [
   "boss_verify_security_scan",
   "cheer_wins_verify",
   "boss_verify_cheer_wins",
+  "doc_metadata_scan",
+  "boss_verify_doc_scan",
 ] as const;
 export type AllowedActionType = (typeof ALLOWED_ACTION_TYPES)[number];
 
@@ -1277,6 +1279,157 @@ export function verifyCheerEvidence(
     parent_job_id: parentJobId,
     reported_missing: rep.missing_win_count ?? null,
     fresh_missing: fresh.missing_win_count,
+    mismatches,
+  };
+}
+
+
+// ---------------------------------------------------------------------------
+// Doc slice: doc_metadata_scan + boss_verify_doc_scan
+// Read-only Supabase Storage METADATA only, for the owner's folder in the
+// private-documents bucket (repo: App.jsx Document Center lists
+// '<user_id>/<folder>/<uuid>-<name>'; archived storage migration creates
+// bucket 'private-documents', non-public, owner-prefix policies;
+// standard folders include 'Needs Review'). Live bucket/folder values
+// must be confirmed by the read-only schema check in
+// docs/BOT_EXECUTION_ENGINE.md BEFORE the migration is pasted.
+// HARD LINES: Doc never downloads or reads file contents, and never
+// moves, renames, deletes, shares, or publishes anything. Slice 1 only
+// reports the live taxonomy as-is; organizing is a later slice in small
+// owner-approved batches. Evidence carries contents_read:false and
+// modified:false, enforced in the complete RPC.
+// ---------------------------------------------------------------------------
+
+export interface DocObjectRow {
+  // Path relative to the owner prefix, e.g. "Needs Review/<uuid>-file.pdf"
+  // or "loose.pdf" for a root (unfiled) object.
+  path: string;
+  size_bytes: number | null;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+export interface DocEvidence {
+  action: "doc_metadata_scan";
+  scanned_at: string;
+  scan_date: string;
+  bucket: string;
+  total_objects: number;
+  total_bytes: number;
+  folders: Record<string, number>;
+  needs_review_count: number;
+  unfiled_count: number;
+  placeholder_count: number;
+  oldest_unfiled: Array<{ path: string; created_at: string | null; size_bytes: number | null }>;
+  contents_read: false;
+  modified: false;
+  truncated: boolean;
+}
+
+export function docScanIdempotencyKey(userId: string, scanDate: string): string {
+  return `doc-scan:${userId}:${scanDate}`;
+}
+
+const DOC_LIST_CAP = 25;
+export const DOC_BUCKET = "private-documents";
+export const DOC_NEEDS_REVIEW_FOLDER = "Needs Review";
+
+export function summarizeDocMetadata(
+  objects: DocObjectRow[],
+  scanDate: string,
+  scannedAt: string,
+  bucket: string = DOC_BUCKET,
+): DocEvidence {
+  const folders: Record<string, number> = {};
+  let totalBytes = 0;
+  let placeholderCount = 0;
+  const unfiled: DocObjectRow[] = [];
+  let needsReview = 0;
+  let rootCount = 0;
+  for (const o of objects) {
+    const parts = o.path.split("/").filter(Boolean);
+    if (parts.length === 0) continue;
+    const name = parts[parts.length - 1];
+    // Folder placeholders created by the app ('<folder>/.folder') are not
+    // documents; count them separately so totals stay honest.
+    if (name === ".folder" || name.startsWith(".")) { placeholderCount++; continue; }
+    const top = parts.length > 1 ? parts[0] : "(root)";
+    folders[top] = (folders[top] ?? 0) + 1;
+    totalBytes += typeof o.size_bytes === "number" && o.size_bytes > 0 ? o.size_bytes : 0;
+    if (parts.length === 1) { rootCount++; unfiled.push(o); }
+    if (top === DOC_NEEDS_REVIEW_FOLDER) { needsReview++; unfiled.push(o); }
+  }
+  const totalObjects = Object.values(folders).reduce((a, b) => a + b, 0);
+  const oldest = [...unfiled].sort((a, b) =>
+    String(a.created_at ?? "").localeCompare(String(b.created_at ?? "")) ||
+    a.path.localeCompare(b.path));
+  return {
+    action: "doc_metadata_scan",
+    scanned_at: scannedAt,
+    scan_date: scanDate,
+    bucket,
+    total_objects: totalObjects,
+    total_bytes: totalBytes,
+    folders,
+    needs_review_count: needsReview,
+    unfiled_count: rootCount,
+    placeholder_count: placeholderCount,
+    oldest_unfiled: oldest.slice(0, DOC_LIST_CAP).map((o) => ({
+      path: o.path, created_at: o.created_at, size_bytes: o.size_bytes,
+    })),
+    contents_read: false,
+    modified: false,
+    truncated: oldest.length > DOC_LIST_CAP,
+  };
+}
+
+export interface DocVerificationResult {
+  action: "boss_verify_doc_scan";
+  verified: boolean;
+  verified_at: string;
+  parent_job_id: string;
+  reported_total: number | null;
+  fresh_total: number;
+  mismatches: string[];
+}
+
+// Boss re-lists metadata and recounts; canonical compare.
+export function verifyDocEvidence(
+  parentJobId: string,
+  reported: unknown,
+  fresh: DocEvidence,
+  verifiedAt: string,
+): DocVerificationResult {
+  const mismatches: string[] = [];
+  const rep = (reported ?? {}) as Partial<DocEvidence>;
+  if (rep.action !== "doc_metadata_scan") mismatches.push("evidence.action is not doc_metadata_scan");
+  if (!rep.scanned_at) mismatches.push("evidence.scanned_at missing");
+  if (rep.scan_date !== fresh.scan_date) {
+    mismatches.push(`scan_date: reported ${rep.scan_date ?? "null"}, fresh ${fresh.scan_date}`);
+  }
+  if (rep.bucket !== fresh.bucket) mismatches.push("bucket mismatch");
+  if (rep.contents_read !== false) mismatches.push("evidence.contents_read must be false (metadata only)");
+  if (rep.modified !== false) mismatches.push("evidence.modified must be false (Doc never modifies)");
+  const countFields = [
+    "total_objects", "total_bytes", "needs_review_count",
+    "unfiled_count", "placeholder_count",
+  ] as const;
+  for (const f of countFields) {
+    if (rep[f] !== fresh[f]) mismatches.push(`${f}: reported ${rep[f] ?? "null"}, fresh ${fresh[f]}`);
+  }
+  if (canonicalJson(rep.folders ?? null) !== canonicalJson(fresh.folders)) {
+    mismatches.push("folders do not match a fresh scan");
+  }
+  if (canonicalJson(rep.oldest_unfiled ?? null) !== canonicalJson(fresh.oldest_unfiled)) {
+    mismatches.push("oldest_unfiled does not match a fresh scan");
+  }
+  return {
+    action: "boss_verify_doc_scan",
+    verified: mismatches.length === 0,
+    verified_at: verifiedAt,
+    parent_job_id: parentJobId,
+    reported_total: rep.total_objects ?? null,
+    fresh_total: fresh.total_objects,
     mismatches,
   };
 }
