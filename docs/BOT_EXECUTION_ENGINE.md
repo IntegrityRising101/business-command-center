@@ -1,4 +1,4 @@
-# Bot Execution Engine — Deadline Bot + Tasky slices
+# Bot Execution Engine — Deadline Bot + Tasky + Brainy slices
 
 **Heal. Reflect. Rise.** A bot saying it did something is not proof. This
 engine makes a bot *prove* it: every job is claimed with a lease, completed
@@ -154,7 +154,7 @@ alter existing RPCs or data. To roll back: undeploy `bot-worker`, drop the
 five new functions and the two indexes, and (optionally) drop the five added
 columns. Existing assign-task and workspace-review paths are untouched.
 
-## Tasky slice (approved 2026-12-16, draft — not merged/deployed yet)
+## Tasky slice (approved 2026-12-16; proven live 2026-12-18)
 
 Second slice on the same engine, following Christina's repair order and
 test: one test task assigned to Tasky → receipt → correct status moves →
@@ -263,3 +263,62 @@ Rollback: undeploy the updated worker, drop `enqueue_tasky_task`,
 `tasky_task_check`, `tasky_update_task_status`, and restore the
 claim/complete/reaper RPCs from the Deadline migration. No data is
 altered by the migration itself.
+
+## Brainy slice (approved 2026-12-18, draft — not merged/deployed yet)
+
+Third slice, after Deadline and Tasky proofs. Brainy spots patterns;
+Boss verifies; Christina decides. Brainy never acts on its own findings.
+
+- **`brainy_analysis_scan`** — read-only scan of all the owner's tasks
+  (cap 1,000): counts total/open/done/blocked, unassigned, undated,
+  overdue, stale (open and untouched >14 days), completions in the last
+  7 days; breakdowns by status, and open tasks by priority, assignee,
+  and category; oldest open tasks; blocked list; deterministic
+  recommendations (review blocked, re-date overdue, assign owners, date
+  the undated, revive/shrink/close stale, flag assignees carrying 20+
+  open tasks). Evidence in `output_payload`; nothing is changed.
+- **`boss_verify_brainy_scan`** — completing a scan enqueues a Boss child
+  job. Boss re-scans and compares counts and all four breakdowns. Exact
+  match → parent stamped `verified_by='Boss Bot'`. Drift →
+  `verified=false` with mismatches, parent not marked verified.
+- **Approval policy:** read-only, `approval_required=false` /
+  `not_required` like `deadline_scan`. Enqueue is the secret holder's /
+  Boss's call. Emergency Stop blocks enqueue, claim, and completion.
+  Audit via `bot_jobs_execution_audit`; retry/dead-letter inherited.
+- **Idempotency:** one scan per owner per day
+  (`brainy-scan:<user_id>:<date>`); one verification per scan
+  (`boss-verify-brainy:<job_id>`).
+- **Allowlist:** six types now — `deadline_scan`,
+  `boss_verify_deadline_scan`, `tasky_execute_task`,
+  `boss_verify_tasky_task`, `brainy_analysis_scan`,
+  `boss_verify_brainy_scan` — in all four places (`handler.ts`, claim
+  RPC, complete RPC + evidence branches, reaper RPC). Still no
+  publish/send/spend/deploy/security handlers. Brainy recommends; it
+  never reassigns or reschedules.
+
+Pieces: migration
+`supabase/migrations/20261218170000_brainy_analysis_scan.sql`, worker
+dispatch + `enqueue_brainy_scan` action in
+`supabase/functions/bot-worker/index.ts`, pure logic + tests in
+`handler.ts`/`handler.test.ts`. No new tables; `tasks` columns used
+(category/created_at/updated_at/completed_at) were confirmed in the
+2026-12-16 live checks, so no new schema check is needed before merge.
+
+Manual trigger (secret holder only, after merge + deploy approvals):
+
+```sh
+curl -X POST "$SUPABASE_URL/functions/v1/bot-worker" \
+  -H "x-bot-worker-secret: $BOT_WORKER_SECRET" -H "Content-Type: application/json" \
+  -d '{"action":"enqueue_brainy_scan","user_id":"<owner uuid>"}'
+# then run_queue as above; scan + Boss verification finish in one run
+```
+
+Proof: enqueue twice (second `created:false`), `run_queue`, both jobs
+completed, Brainy job `verified_by='Boss Bot'`, result text carries the
+counts, audit rows for both jobs. Negative tests: Emergency Stop on →
+enqueue/run refused; change a task between scan and verification →
+honest mismatch.
+
+Rollback: undeploy the updated worker, drop `enqueue_brainy_scan`, and
+restore claim/complete/reaper RPCs from the Tasky migration. The
+migration alters no data.

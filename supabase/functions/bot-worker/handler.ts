@@ -1,4 +1,4 @@
-// Pure handler logic for the Bot Execution Engine (Deadline Bot + Tasky slices).
+// Pure handler logic for the Bot Execution Engine (Deadline + Tasky + Brainy).
 // No I/O here so it can be unit-tested without Supabase or Deno globals.
 
 export interface TaskRow {
@@ -8,6 +8,10 @@ export interface TaskRow {
   priority: string | null;
   due_date: string | null; // YYYY-MM-DD
   assigned_to: string | null;
+  category?: string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+  completed_at?: string | null;
 }
 
 export interface DeadlineEvidence {
@@ -123,6 +127,8 @@ export const ALLOWED_ACTION_TYPES = [
   "boss_verify_deadline_scan",
   "tasky_execute_task",
   "boss_verify_tasky_task",
+  "brainy_analysis_scan",
+  "boss_verify_brainy_scan",
 ] as const;
 export type AllowedActionType = (typeof ALLOWED_ACTION_TYPES)[number];
 
@@ -259,6 +265,153 @@ export function verifyTaskyEvidence(
     task_id: rep.task_id ?? fresh?.task_id ?? null,
     reported_after_status: rep.after_status ?? null,
     fresh_status: fresh?.status ?? null,
+    mismatches,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Brainy slice: brainy_analysis_scan + boss_verify_brainy_scan
+// Read-only pattern analysis. Brainy recommends; it never reassigns,
+// reschedules, publishes, sends, spends, or deploys.
+// ---------------------------------------------------------------------------
+
+export interface BrainyEvidence {
+  action: "brainy_analysis_scan";
+  scanned_at: string;
+  scan_date: string;
+  stale_days: number;
+  counts: {
+    total: number; open: number; done: number; blocked: number;
+    unassigned_open: number; undated_open: number; overdue_open: number;
+    stale_open: number; completed_last_7_days: number;
+  };
+  by_status: Record<string, number>;
+  open_by_priority: Record<string, number>;
+  open_by_assignee: Record<string, number>;
+  open_by_category: Record<string, number>;
+  oldest_open: Array<{ id: string; title: string; status: string; assigned_to: string | null; due_date: string | null; created_at: string | null }>;
+  blocked: Array<{ id: string; title: string; assigned_to: string | null; due_date: string | null }>;
+  recommendations: string[];
+  truncated: boolean;
+}
+
+function countBy(tasks: TaskRow[], key: (t: TaskRow) => string): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const t of tasks) out[key(t)] = (out[key(t)] ?? 0) + 1;
+  return Object.fromEntries(Object.entries(out).sort(([a], [b]) => a.localeCompare(b)));
+}
+
+export function brainyScanIdempotencyKey(userId: string, scanDate: string): string {
+  return `brainy-scan:${userId}:${scanDate}`;
+}
+
+export function summarizeBrainy(
+  tasks: TaskRow[],
+  scanDate: string,
+  scannedAt: string,
+  staleDays = 14,
+): BrainyEvidence {
+  const open = tasks.filter((t) => t.status !== "Done");
+  const done = tasks.filter((t) => t.status === "Done");
+  const staleBefore = addDays(scanDate, -staleDays);
+  const weekAgo = addDays(scanDate, -7);
+  const datePart = (v: string | null | undefined) => (v ? v.slice(0, 10) : null);
+  const blocked = open.filter((t) => t.status === "Blocked");
+  const unassigned = open.filter((t) => !t.assigned_to);
+  const undated = open.filter((t) => !t.due_date);
+  const overdue = open.filter((t) => t.due_date !== null && t.due_date < scanDate);
+  const stale = open.filter((t) => {
+    const updated = datePart(t.updated_at) ?? datePart(t.created_at);
+    return updated !== null && updated < staleBefore;
+  });
+  const completedRecent = done.filter((t) => {
+    const completed = datePart(t.completed_at);
+    return completed !== null && completed >= weekAgo && completed <= scanDate;
+  });
+  const openByAssignee = countBy(open, (t) => t.assigned_to ?? "unassigned");
+  const recommendations: string[] = [];
+  if (blocked.length) recommendations.push(`Review ${blocked.length} blocked task(s) first; blocked work hides the next step.`);
+  if (overdue.length) recommendations.push(`Re-date or close ${overdue.length} overdue open task(s) so the board tells the truth.`);
+  if (unassigned.length) recommendations.push(`Assign an owner to ${unassigned.length} unassigned open task(s), or park them deliberately.`);
+  if (undated.length) recommendations.push(`Give ${undated.length} undated open task(s) a due date or a review date.`);
+  if (stale.length) recommendations.push(`Check ${stale.length} stale open task(s) untouched for over ${staleDays} days; revive, shrink, or close them.`);
+  const overloaded = Object.entries(openByAssignee).filter(([name, n]) => name !== "unassigned" && n >= 20);
+  for (const [name, n] of overloaded) recommendations.push(`${name} carries ${n} open tasks; consider spreading or sequencing that load.`);
+  if (!recommendations.length) recommendations.push("Board looks balanced: no blocked, overdue, unassigned, undated, or stale open tasks found.");
+  const oldest = [...open].sort((a, b) =>
+    String(a.created_at ?? "9999").localeCompare(String(b.created_at ?? "9999")));
+  return {
+    action: "brainy_analysis_scan",
+    scanned_at: scannedAt,
+    scan_date: scanDate,
+    stale_days: staleDays,
+    counts: {
+      total: tasks.length, open: open.length, done: done.length,
+      blocked: blocked.length, unassigned_open: unassigned.length,
+      undated_open: undated.length, overdue_open: overdue.length,
+      stale_open: stale.length, completed_last_7_days: completedRecent.length,
+    },
+    by_status: countBy(tasks, (t) => t.status),
+    open_by_priority: countBy(open, (t) => t.priority ?? "none"),
+    open_by_assignee: openByAssignee,
+    open_by_category: countBy(open, (t) => t.category ?? "uncategorized"),
+    oldest_open: oldest.slice(0, LIST_CAP).map((t) => ({
+      id: t.id, title: t.title, status: t.status,
+      assigned_to: t.assigned_to, due_date: t.due_date,
+      created_at: t.created_at ?? null,
+    })),
+    blocked: blocked.slice(0, LIST_CAP).map((t) => ({
+      id: t.id, title: t.title, assigned_to: t.assigned_to, due_date: t.due_date,
+    })),
+    recommendations,
+    truncated: oldest.length > LIST_CAP || blocked.length > LIST_CAP,
+  };
+}
+
+export interface BrainyVerificationResult {
+  action: "boss_verify_brainy_scan";
+  verified: boolean;
+  verified_at: string;
+  parent_job_id: string;
+  reported_counts: BrainyEvidence["counts"] | null;
+  fresh_counts: BrainyEvidence["counts"];
+  mismatches: string[];
+}
+
+// Boss re-scans and compares counts plus the grouped breakdowns. Drift is
+// recorded honestly (verified=false), never silently overwritten.
+export function verifyBrainyEvidence(
+  parentJobId: string,
+  reported: unknown,
+  fresh: BrainyEvidence,
+  verifiedAt: string,
+): BrainyVerificationResult {
+  const mismatches: string[] = [];
+  const rep = (reported ?? {}) as Partial<BrainyEvidence>;
+  if (rep.action !== "brainy_analysis_scan") mismatches.push("evidence.action is not brainy_analysis_scan");
+  if (!rep.scanned_at) mismatches.push("evidence.scanned_at missing");
+  if (!rep.counts) mismatches.push("evidence.counts missing");
+  const reportedCounts = rep.counts ?? null;
+  if (reportedCounts) {
+    (Object.keys(fresh.counts) as Array<keyof BrainyEvidence["counts"]>).forEach((k) => {
+      if (reportedCounts[k] !== fresh.counts[k]) {
+        mismatches.push(`counts.${k}: reported ${reportedCounts[k]}, fresh ${fresh.counts[k]}`);
+      }
+    });
+  }
+  const groups = ["by_status", "open_by_priority", "open_by_assignee", "open_by_category"] as const;
+  for (const g of groups) {
+    if (JSON.stringify(rep[g] ?? null) !== JSON.stringify(fresh[g])) {
+      mismatches.push(`${g}: reported ${JSON.stringify(rep[g] ?? null)}, fresh ${JSON.stringify(fresh[g])}`);
+    }
+  }
+  return {
+    action: "boss_verify_brainy_scan",
+    verified: mismatches.length === 0,
+    verified_at: verifiedAt,
+    parent_job_id: parentJobId,
+    reported_counts: reportedCounts,
+    fresh_counts: fresh.counts,
     mismatches,
   };
 }
