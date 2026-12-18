@@ -1,4 +1,4 @@
-// Pure handler logic for the Bot Execution Engine (Deadline + Tasky + Brainy + Secretary + Program Manager + Build Secretary).
+// Pure handler logic for the Bot Execution Engine (Deadline + Tasky + Brainy + Secretary + Program Manager + Build Secretary + Security Monitor).
 // No I/O here so it can be unit-tested without Supabase or Deno globals.
 
 export interface TaskRow {
@@ -147,6 +147,8 @@ export const ALLOWED_ACTION_TYPES = [
   "boss_verify_pm_scan",
   "build_records_scan",
   "boss_verify_build_scan",
+  "security_board_scan",
+  "boss_verify_security_scan",
 ] as const;
 export type AllowedActionType = (typeof ALLOWED_ACTION_TYPES)[number];
 
@@ -914,6 +916,180 @@ export function verifyBuildEvidence(
     parent_job_id: parentJobId,
     reported_total_open: rep.total_open ?? null,
     fresh_total_open: fresh.total_open,
+    mismatches,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Security & Policy Monitor slice: security_board_scan + boss_verify_security_scan
+// Read-only board + job-log report. Slice 1 never inspects live RLS
+// policies, storage rules, auth settings, or function permissions, and
+// never changes any security setting, publishes, sends, spends, or deploys.
+// Live policy inspection and the prevent_..._mutation revoke are separate
+// approval-gated items, deliberately not included here.
+// ---------------------------------------------------------------------------
+
+export interface SecurityJobBrief {
+  id: string; title: string; status: string;
+  action_type: string | null; approval_status: string | null;
+  created_at: string | null; completed_at: string | null;
+}
+
+export interface SecurityEvidence {
+  action: "security_board_scan";
+  scanned_at: string;
+  scan_date: string;
+  security_tasks_open: number;
+  security_tasks_overdue: number;
+  jobs_scanned: number;
+  jobs_by_status: Record<string, number>;
+  jobs_by_action_type: Record<string, number>;
+  // Headline finding: ACTIVE jobs (could still execute) whose action_type is
+  // outside the allowlist. Must be 0. Terminal legacy jobs (e.g. old
+  // assign_task / workspace reviews) are counted separately below so history
+  // does not masquerade as a live risk.
+  non_allowlisted_count: number;
+  non_allowlisted_jobs: SecurityJobBrief[];
+  legacy_non_allowlisted_count: number;
+  awaiting_approval_count: number;
+  awaiting_approval_jobs: SecurityJobBrief[];
+  unverified_old_count: number;
+  unverified_old_jobs: SecurityJobBrief[];
+  emergency_stop_on: boolean | null; // null = unknown, reported honestly
+  excluded_action_types: string[];
+  truncated: boolean;
+}
+
+export function securityScanIdempotencyKey(userId: string, scanDate: string): string {
+  return `security-scan:${userId}:${scanDate}`;
+}
+
+const SECURITY_LIST_CAP = 25;
+const ACTIVE_JOB_STATUSES = ["queued", "working", "needs_approval", "retry_wait"];
+// The scan chain excludes itself so Boss recount is stable (Secretary lesson).
+const SECURITY_CHAIN = ["security_board_scan", "boss_verify_security_scan"];
+
+function isSecurityTask(t: TaskRow): boolean {
+  return /security/i.test(t.category ?? "") || /security/i.test(t.assigned_to ?? "");
+}
+
+export function summarizeSecurity(
+  tasks: TaskRow[],
+  jobs: BotJobRow[],
+  scanDate: string,
+  scannedAt: string,
+  emergencyStopOn: boolean | null,
+  allowlist: readonly string[] = ALLOWED_ACTION_TYPES,
+): SecurityEvidence {
+  const securityOpen = tasks.filter((t) => t.status !== "Done" && isSecurityTask(t));
+  const scoped = jobs.filter((j) => !SECURITY_CHAIN.includes(j.action_type ?? ""));
+  const byStatus: Record<string, number> = {};
+  const byAction: Record<string, number> = {};
+  for (const j of scoped) {
+    byStatus[j.status] = (byStatus[j.status] ?? 0) + 1;
+    const a = j.action_type ?? "(none)";
+    byAction[a] = (byAction[a] ?? 0) + 1;
+  }
+  const brief = (j: BotJobRow): SecurityJobBrief => ({
+    id: j.id, title: j.title, status: j.status, action_type: j.action_type,
+    approval_status: j.approval_status,
+    created_at: j.created_at ?? null, completed_at: j.completed_at ?? null,
+  });
+  const oldestFirst = (a: BotJobRow, b: BotJobRow) =>
+    String(a.created_at ?? "9999-12-31").localeCompare(String(b.created_at ?? "9999-12-31")) ||
+    a.id.localeCompare(b.id);
+  const nonAllowlisted = scoped.filter(
+    (j) => ACTIVE_JOB_STATUSES.includes(j.status) && !allowlist.includes(j.action_type ?? ""));
+  const legacy = scoped.filter(
+    (j) => !ACTIVE_JOB_STATUSES.includes(j.status) && !allowlist.includes(j.action_type ?? ""));
+  const awaiting = scoped.filter((j) => j.approval_status === "pending");
+  const oldCutoff = addDays(scanDate, -1);
+  const unverifiedOld = scoped.filter((j) =>
+    j.status === "completed" && !j.verified_at &&
+    allowlist.includes(j.action_type ?? "") &&
+    !(j.action_type ?? "").startsWith("boss_verify_") &&
+    (j.completed_at ?? "").slice(0, 10) !== "" &&
+    (j.completed_at ?? "").slice(0, 10) < oldCutoff);
+  return {
+    action: "security_board_scan",
+    scanned_at: scannedAt,
+    scan_date: scanDate,
+    security_tasks_open: securityOpen.length,
+    security_tasks_overdue: securityOpen.filter(
+      (t) => t.due_date !== null && t.due_date < scanDate).length,
+    jobs_scanned: scoped.length,
+    jobs_by_status: byStatus,
+    jobs_by_action_type: byAction,
+    non_allowlisted_count: nonAllowlisted.length,
+    non_allowlisted_jobs: [...nonAllowlisted].sort(oldestFirst).slice(0, SECURITY_LIST_CAP).map(brief),
+    legacy_non_allowlisted_count: legacy.length,
+    awaiting_approval_count: awaiting.length,
+    awaiting_approval_jobs: [...awaiting].sort(oldestFirst).slice(0, SECURITY_LIST_CAP).map(brief),
+    unverified_old_count: unverifiedOld.length,
+    unverified_old_jobs: [...unverifiedOld].sort(oldestFirst).slice(0, SECURITY_LIST_CAP).map(brief),
+    emergency_stop_on: emergencyStopOn,
+    excluded_action_types: [...SECURITY_CHAIN],
+    truncated:
+      nonAllowlisted.length > SECURITY_LIST_CAP ||
+      awaiting.length > SECURITY_LIST_CAP ||
+      unverifiedOld.length > SECURITY_LIST_CAP,
+  };
+}
+
+export interface SecurityVerificationResult {
+  action: "boss_verify_security_scan";
+  verified: boolean;
+  verified_at: string;
+  parent_job_id: string;
+  reported_non_allowlisted: number | null;
+  fresh_non_allowlisted: number;
+  mismatches: string[];
+}
+
+// Boss recounts board + job log; canonical compare so jobs_by_* key order
+// (jsonb) never causes false mismatches.
+export function verifySecurityEvidence(
+  parentJobId: string,
+  reported: unknown,
+  fresh: SecurityEvidence,
+  verifiedAt: string,
+): SecurityVerificationResult {
+  const mismatches: string[] = [];
+  const rep = (reported ?? {}) as Partial<SecurityEvidence>;
+  if (rep.action !== "security_board_scan") mismatches.push("evidence.action is not security_board_scan");
+  if (!rep.scanned_at) mismatches.push("evidence.scanned_at missing");
+  if (rep.scan_date !== fresh.scan_date) {
+    mismatches.push(`scan_date: reported ${rep.scan_date ?? "null"}, fresh ${fresh.scan_date}`);
+  }
+  const countFields = [
+    "security_tasks_open", "security_tasks_overdue", "jobs_scanned",
+    "non_allowlisted_count", "legacy_non_allowlisted_count",
+    "awaiting_approval_count", "unverified_old_count",
+  ] as const;
+  for (const f of countFields) {
+    if (rep[f] !== fresh[f]) mismatches.push(`${f}: reported ${rep[f] ?? "null"}, fresh ${fresh[f]}`);
+  }
+  if ((rep.emergency_stop_on ?? null) !== fresh.emergency_stop_on) {
+    mismatches.push(
+      `emergency_stop_on: reported ${rep.emergency_stop_on ?? "unknown"}, fresh ${fresh.emergency_stop_on ?? "unknown"}`);
+  }
+  for (const f of ["jobs_by_status", "jobs_by_action_type"] as const) {
+    if (canonicalJson(rep[f] ?? null) !== canonicalJson(fresh[f])) {
+      mismatches.push(`${f}: reported ${canonicalJson(rep[f] ?? null)}, fresh ${canonicalJson(fresh[f])}`);
+    }
+  }
+  for (const f of ["non_allowlisted_jobs", "awaiting_approval_jobs", "unverified_old_jobs"] as const) {
+    if (canonicalJson(rep[f] ?? null) !== canonicalJson(fresh[f])) {
+      mismatches.push(`${f} do not match a fresh scan`);
+    }
+  }
+  return {
+    action: "boss_verify_security_scan",
+    verified: mismatches.length === 0,
+    verified_at: verifiedAt,
+    parent_job_id: parentJobId,
+    reported_non_allowlisted: rep.non_allowlisted_count ?? null,
+    fresh_non_allowlisted: fresh.non_allowlisted_count,
     mismatches,
   };
 }
