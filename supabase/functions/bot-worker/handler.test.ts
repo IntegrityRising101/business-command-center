@@ -1,15 +1,20 @@
 // Deno tests for the pure handler logic. Run: deno test handler.test.ts
 import {
   brainyScanIdempotencyKey,
+  chicagoDate,
   deadlineScanIdempotencyKey,
   decideTaskyOutcome,
   isAllowedActionType,
+  secretaryReportIdempotencyKey,
   summarizeBrainy,
   summarizeDeadlines,
+  summarizeSecretary,
   taskyTaskIdempotencyKey,
   verifyBrainyEvidence,
   verifyDeadlineEvidence,
+  verifySecretaryEvidence,
   verifyTaskyEvidence,
+  type BotJobRow,
   type TaskCheck,
   type TaskRow,
 } from "./handler.ts";
@@ -53,13 +58,15 @@ Deno.test("verifyDeadlineEvidence fails honestly on mismatch or missing evidence
   assertEquals(verifyDeadlineEvidence("job-1", { action: "assign_task" }, ev, "t").verified, false, "wrong action");
 });
 
-Deno.test("allowlist contains only deadline + tasky + brainy handlers", () => {
+Deno.test("allowlist contains only deadline + tasky + brainy + secretary handlers", () => {
   assertEquals(isAllowedActionType("deadline_scan"), true, "deadline");
   assertEquals(isAllowedActionType("boss_verify_deadline_scan"), true, "verify");
   assertEquals(isAllowedActionType("tasky_execute_task"), true, "tasky");
   assertEquals(isAllowedActionType("boss_verify_tasky_task"), true, "tasky verify");
   assertEquals(isAllowedActionType("brainy_analysis_scan"), true, "brainy");
   assertEquals(isAllowedActionType("boss_verify_brainy_scan"), true, "brainy verify");
+  assertEquals(isAllowedActionType("secretary_daily_report"), true, "secretary");
+  assertEquals(isAllowedActionType("boss_verify_secretary_report"), true, "secretary verify");
   assertEquals(isAllowedActionType("spend_money"), false, "spend excluded");
   assertEquals(isAllowedActionType("deploy_production"), false, "deploy excluded");
   assertEquals(isAllowedActionType("assign_task"), false, "assign not in worker");
@@ -144,26 +151,82 @@ Deno.test("verifyBrainyEvidence passes on match, fails honestly on drift", () =>
   assertEquals(verifyBrainyEvidence("job-1", { action: "deadline_scan" }, ev, "t").verified, false, "wrong action");
 });
 
-Deno.test("verifyBrainyEvidence ignores JSON key order in breakdowns", () => {
-  // Regression: live proof 2026-12-18 — evidence stored in Postgres jsonb
-  // came back with keys reordered and Boss reported false mismatches.
-  const ev = summarizeBrainy(brainyTasks, "2026-12-18", "2026-12-18T16:00:00Z");
-  const reorder = (o: Record<string, number>) =>
-    Object.fromEntries(Object.entries(o).reverse());
-  const reported = {
-    ...ev,
-    by_status: reorder(ev.by_status),
-    open_by_priority: reorder(ev.open_by_priority),
-    open_by_assignee: reorder(ev.open_by_assignee),
-    open_by_category: reorder(ev.open_by_category),
-  };
-  const result = verifyBrainyEvidence("job-1", reported, ev, "t");
-  assertEquals(result.verified, true, "reordered keys still verify");
-  assertEquals(result.mismatches, [], "no mismatches");
-});
-
 Deno.test("brainy idempotency key is stable per owner per day and within live limits", () => {
   const key = brainyScanIdempotencyKey("11111111-1111-4111-8111-111111111111", "2026-12-18");
   assertEquals(key, "brainy-scan:11111111-1111-4111-8111-111111111111:2026-12-18", "key");
+  if (key.length < 8 || key.length > 160) throw new Error(`key length ${key.length} outside 8-160`);
+});
+
+
+Deno.test("verifyBrainyEvidence ignores JSON key order in breakdowns", () => {
+  const ev = summarizeBrainy(brainyTasks, "2026-12-18", "2026-12-18T16:00:00Z");
+  const reversed = (o: Record<string, number>) =>
+    Object.fromEntries(Object.entries(o).reverse());
+  const reported = {
+    ...ev,
+    by_status: reversed(ev.by_status),
+    open_by_priority: reversed(ev.open_by_priority),
+    open_by_assignee: reversed(ev.open_by_assignee),
+    open_by_category: reversed(ev.open_by_category),
+  };
+  const v = verifyBrainyEvidence("job-1", reported, ev, "t");
+  assertEquals(v.verified, true, "key order is not a mismatch");
+  assertEquals(v.mismatches, [], "no mismatches");
+});
+
+const secretaryTasks: TaskRow[] = [
+  // Completed 2026-12-18 01:30 UTC = 2026-12-17 evening in Chicago.
+  { id: "1", title: "Evening win", status: "Done", priority: "high", due_date: null, assigned_to: "Tasky", created_at: "2026-12-17T15:00:00Z", completed_at: "2026-12-18T01:30:00Z" },
+  { id: "2", title: "Morning win", status: "Done", priority: "low", due_date: null, assigned_to: null, created_at: "2026-12-18T14:00:00Z", completed_at: "2026-12-18T15:00:00Z" },
+  { id: "3", title: "Overdue open", status: "Planned", priority: "high", due_date: "2026-12-10", assigned_to: null, created_at: "2026-12-01T15:00:00Z", completed_at: null },
+  { id: "4", title: "Future open", status: "In Progress", priority: "medium", due_date: "2026-12-25", assigned_to: "Brainy", created_at: "2026-12-18T16:00:00Z", completed_at: null },
+];
+const secretaryJobs: BotJobRow[] = [
+  { id: "j1", title: "Brainy scan", status: "completed", action_type: "brainy_analysis_scan", approval_status: "not_required", completed_at: "2026-12-18T17:00:00Z", verified_at: "2026-12-18T17:01:00Z" },
+  { id: "j2", title: "Old failure", status: "failed", action_type: "deadline_scan", approval_status: "not_required", completed_at: "2026-12-18T18:00:00Z", verified_at: null },
+  { id: "j3", title: "Needs OK", status: "needs_approval", action_type: "assign_task", approval_status: "pending", completed_at: null, verified_at: null },
+  // The report chain itself must not skew the recount.
+  { id: "j4", title: "Secretary report", status: "completed", action_type: "secretary_daily_report", approval_status: "not_required", completed_at: "2026-12-18T19:00:00Z", verified_at: null },
+];
+
+Deno.test("chicagoDate uses America/Chicago day bounds", () => {
+  assertEquals(chicagoDate("2026-12-18T01:30:00Z"), "2026-12-17", "evening before");
+  assertEquals(chicagoDate("2026-12-18T15:00:00Z"), "2026-12-18", "same day");
+  assertEquals(chicagoDate(null), null, "null");
+  assertEquals(chicagoDate("not-a-date"), null, "invalid");
+});
+
+Deno.test("summarizeSecretary counts the report day deterministically", () => {
+  const ev = summarizeSecretary(secretaryTasks, secretaryJobs, "2026-12-18", "2026-12-18T20:00:00Z");
+  assertEquals(ev.counts, {
+    tasks_completed: 1, tasks_created: 2, tasks_overdue: 1, tasks_open: 2,
+    bot_jobs_completed: 1, bot_jobs_failed: 1, bot_jobs_verified: 1,
+    awaiting_approval: 1,
+  }, "secretary counts");
+  assertEquals(ev.completed_titles, ["Morning win"], "completed titles");
+  assertEquals(ev.overdue_titles, ["Overdue open"], "overdue titles");
+  assertEquals(ev.awaiting_approval_titles, ["Needs OK"], "awaiting titles");
+  const empty = summarizeSecretary([], [], "2026-12-18", "t");
+  assertEquals(empty.counts.tasks_open, 0, "empty day");
+});
+
+Deno.test("verifySecretaryEvidence passes on match incl. reordered keys/titles, fails on drift", () => {
+  const ev = summarizeSecretary(secretaryTasks, secretaryJobs, "2026-12-18", "t");
+  assertEquals(verifySecretaryEvidence("job-1", ev, ev, "t").verified, true, "match");
+  const reported = {
+    ...ev,
+    counts: Object.fromEntries(Object.entries(ev.counts).reverse()),
+    completed_titles: [...ev.completed_titles].reverse(),
+  };
+  assertEquals(verifySecretaryEvidence("job-1", reported, ev, "t").verified, true, "reordered");
+  const changed = summarizeSecretary(secretaryTasks.slice(2), secretaryJobs, "2026-12-18", "t");
+  assertEquals(verifySecretaryEvidence("job-1", ev, changed, "t").verified, false, "drift");
+  assertEquals(verifySecretaryEvidence("job-1", null, ev, "t").verified, false, "missing");
+  assertEquals(verifySecretaryEvidence("job-1", { action: "brainy_analysis_scan" }, ev, "t").verified, false, "wrong action");
+});
+
+Deno.test("secretary idempotency key is stable per owner per day and within live limits", () => {
+  const key = secretaryReportIdempotencyKey("11111111-1111-4111-8111-111111111111", "2026-12-18");
+  assertEquals(key, "secretary-report:11111111-1111-4111-8111-111111111111:2026-12-18", "key");
   if (key.length < 8 || key.length > 160) throw new Error(`key length ${key.length} outside 8-160`);
 });

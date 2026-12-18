@@ -1,4 +1,4 @@
-// Pure handler logic for the Bot Execution Engine (Deadline + Tasky + Brainy).
+// Pure handler logic for the Bot Execution Engine (Deadline + Tasky + Brainy + Secretary).
 // No I/O here so it can be unit-tested without Supabase or Deno globals.
 
 export interface TaskRow {
@@ -27,6 +27,17 @@ export interface DeadlineEvidence {
 }
 
 const LIST_CAP = 100;
+
+// Canonical JSON: object keys sorted at every level. Evidence stored in
+// Postgres jsonb comes back with keys reordered, so Boss verification must
+// compare canonical forms, never raw JSON.stringify (Brainy lesson).
+export function canonicalJson(value: unknown): string {
+  if (value === null || typeof value !== "object") return JSON.stringify(value) ?? "null";
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
+  const entries = Object.entries(value as Record<string, unknown>)
+    .sort(([a], [b]) => a.localeCompare(b));
+  return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonicalJson(v)}`).join(",")}}`;
+}
 
 function addDays(isoDate: string, days: number): string {
   const d = new Date(`${isoDate}T00:00:00Z`);
@@ -129,6 +140,8 @@ export const ALLOWED_ACTION_TYPES = [
   "boss_verify_tasky_task",
   "brainy_analysis_scan",
   "boss_verify_brainy_scan",
+  "secretary_daily_report",
+  "boss_verify_secretary_report",
 ] as const;
 export type AllowedActionType = (typeof ALLOWED_ACTION_TYPES)[number];
 
@@ -378,18 +391,6 @@ export interface BrainyVerificationResult {
   mismatches: string[];
 }
 
-// Canonical JSON with object keys sorted at every level, so comparison
-// ignores key order. Reported evidence round-trips through Postgres jsonb,
-// which does not preserve key order (live proof 2026-12-18: identical
-// breakdown values in different key order were flagged as mismatches).
-export function canonicalJson(value: unknown): string {
-  if (value === null || typeof value !== "object") return JSON.stringify(value) ?? "null";
-  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
-  const entries = Object.entries(value as Record<string, unknown>)
-    .sort(([a], [b]) => a.localeCompare(b));
-  return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonicalJson(v)}`).join(",")}}`;
-}
-
 // Boss re-scans and compares counts plus the grouped breakdowns. Drift is
 // recorded honestly (verified=false), never silently overwritten.
 export function verifyBrainyEvidence(
@@ -419,6 +420,166 @@ export function verifyBrainyEvidence(
   }
   return {
     action: "boss_verify_brainy_scan",
+    verified: mismatches.length === 0,
+    verified_at: verifiedAt,
+    parent_job_id: parentJobId,
+    reported_counts: reportedCounts,
+    fresh_counts: fresh.counts,
+    mismatches,
+  };
+}
+
+
+// ---------------------------------------------------------------------------
+// Secretary slice: secretary_daily_report + boss_verify_secretary_report
+// Deterministic daily report from tasks + bot_jobs. Job output only:
+// never written to daily_logs, never sent or published anywhere.
+// ---------------------------------------------------------------------------
+
+export interface BotJobRow {
+  id: string;
+  title: string;
+  status: string;
+  action_type: string | null;
+  approval_status: string | null;
+  created_at?: string | null;
+  completed_at?: string | null;
+  verified_at?: string | null;
+}
+
+export interface SecretaryEvidence {
+  action: "secretary_daily_report";
+  report_date: string;
+  timezone: "America/Chicago";
+  scanned_at: string;
+  counts: {
+    tasks_completed: number; tasks_created: number; tasks_overdue: number;
+    tasks_open: number; bot_jobs_completed: number; bot_jobs_failed: number;
+    bot_jobs_verified: number; awaiting_approval: number;
+  };
+  completed_titles: string[];
+  overdue_titles: string[];
+  awaiting_approval_titles: string[];
+  truncated: boolean;
+  summary: string;
+}
+
+export function secretaryReportIdempotencyKey(userId: string, reportDate: string): string {
+  return `secretary-report:${userId}:${reportDate}`;
+}
+
+// Calendar date (YYYY-MM-DD) of a timestamp in America/Chicago, so a
+// completion at 1 AM UTC still belongs to the previous Chicago evening.
+export function chicagoDate(timestamp: string | null | undefined): string | null {
+  if (!timestamp) return null;
+  const d = new Date(timestamp);
+  if (Number.isNaN(d.getTime())) return null;
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Chicago", year: "numeric", month: "2-digit", day: "2-digit",
+  }).formatToParts(d);
+  const get = (t: string) => parts.find((x) => x.type === t)?.value ?? "";
+  return `${get("year")}-${get("month")}-${get("day")}`;
+}
+
+const SECRETARY_TITLE_CAP = 10;
+// The report chain excludes itself from bot-job counts, so Boss recounting
+// after the Secretary job completes still sees the same numbers.
+const SELF_ACTIONS = new Set(["secretary_daily_report", "boss_verify_secretary_report"]);
+
+export function summarizeSecretary(
+  tasks: TaskRow[],
+  jobs: BotJobRow[],
+  reportDate: string,
+  scannedAt: string,
+): SecretaryEvidence {
+  const completed = tasks.filter((t) => chicagoDate(t.completed_at) === reportDate);
+  const created = tasks.filter((t) => chicagoDate(t.created_at) === reportDate);
+  const open = tasks.filter((t) => t.status !== "Done");
+  const overdue = open.filter((t) => t.due_date !== null && t.due_date < reportDate);
+  const countable = jobs.filter((j) => !SELF_ACTIONS.has(j.action_type ?? ""));
+  const jobsCompleted = countable.filter(
+    (j) => j.status === "completed" && chicagoDate(j.completed_at) === reportDate);
+  const jobsFailed = countable.filter(
+    (j) => j.status === "failed" && chicagoDate(j.completed_at) === reportDate);
+  const jobsVerified = countable.filter((j) => chicagoDate(j.verified_at) === reportDate);
+  const awaiting = countable.filter(
+    (j) => j.approval_status === "pending" || j.status === "needs_approval");
+  const titles = (rows: Array<{ title: string }>) =>
+    rows.map((r) => r.title).sort((a, b) => a.localeCompare(b)).slice(0, SECRETARY_TITLE_CAP);
+  const counts = {
+    tasks_completed: completed.length,
+    tasks_created: created.length,
+    tasks_overdue: overdue.length,
+    tasks_open: open.length,
+    bot_jobs_completed: jobsCompleted.length,
+    bot_jobs_failed: jobsFailed.length,
+    bot_jobs_verified: jobsVerified.length,
+    awaiting_approval: awaiting.length,
+  };
+  const summary =
+    `Secretary report for ${reportDate}: ${counts.tasks_completed} task(s) completed, ` +
+    `${counts.tasks_created} created, ${counts.tasks_open} still open ` +
+    `(${counts.tasks_overdue} overdue). Bot jobs: ${counts.bot_jobs_completed} completed, ` +
+    `${counts.bot_jobs_failed} failed, ${counts.bot_jobs_verified} Boss-verified, ` +
+    `${counts.awaiting_approval} awaiting approval.`;
+  return {
+    action: "secretary_daily_report",
+    report_date: reportDate,
+    timezone: "America/Chicago",
+    scanned_at: scannedAt,
+    counts,
+    completed_titles: titles(completed),
+    overdue_titles: titles(overdue),
+    awaiting_approval_titles: titles(awaiting),
+    truncated: completed.length > SECRETARY_TITLE_CAP ||
+      overdue.length > SECRETARY_TITLE_CAP || awaiting.length > SECRETARY_TITLE_CAP,
+    summary,
+  };
+}
+
+export interface SecretaryVerificationResult {
+  action: "boss_verify_secretary_report";
+  verified: boolean;
+  verified_at: string;
+  parent_job_id: string;
+  reported_counts: SecretaryEvidence["counts"] | null;
+  fresh_counts: SecretaryEvidence["counts"];
+  mismatches: string[];
+}
+
+// Boss recounts the same windows; counts and title lists must match
+// canonically (key order and title order never cause false mismatches).
+export function verifySecretaryEvidence(
+  parentJobId: string,
+  reported: unknown,
+  fresh: SecretaryEvidence,
+  verifiedAt: string,
+): SecretaryVerificationResult {
+  const mismatches: string[] = [];
+  const rep = (reported ?? {}) as Partial<SecretaryEvidence>;
+  if (rep.action !== "secretary_daily_report") mismatches.push("evidence.action is not secretary_daily_report");
+  if (!rep.scanned_at) mismatches.push("evidence.scanned_at missing");
+  if (rep.report_date !== fresh.report_date) {
+    mismatches.push(`report_date: reported ${rep.report_date ?? "null"}, fresh ${fresh.report_date}`);
+  }
+  if (!rep.counts) mismatches.push("evidence.counts missing");
+  const reportedCounts = rep.counts ?? null;
+  if (reportedCounts && canonicalJson(reportedCounts) !== canonicalJson(fresh.counts)) {
+    (Object.keys(fresh.counts) as Array<keyof SecretaryEvidence["counts"]>).forEach((k) => {
+      if (reportedCounts[k] !== fresh.counts[k]) {
+        mismatches.push(`counts.${k}: reported ${reportedCounts[k]}, fresh ${fresh.counts[k]}`);
+      }
+    });
+  }
+  const titleFields = ["completed_titles", "overdue_titles", "awaiting_approval_titles"] as const;
+  for (const f of titleFields) {
+    const reportedTitles = [...(rep[f] ?? [])].sort((a, b) => a.localeCompare(b));
+    if (canonicalJson(reportedTitles) !== canonicalJson(fresh[f])) {
+      mismatches.push(`${f}: reported ${canonicalJson(reportedTitles)}, fresh ${canonicalJson(fresh[f])}`);
+    }
+  }
+  return {
+    action: "boss_verify_secretary_report",
     verified: mismatches.length === 0,
     verified_at: verifiedAt,
     parent_job_id: parentJobId,
