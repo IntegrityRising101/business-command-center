@@ -481,7 +481,10 @@ Deno.serve(async (req) => {
           .from("daily_logs")
           .select("id,entry_date,text,entry_type,created_at")
           .eq("user_id", job.user_id)
-          .eq("entry_type", "Accomplishment")
+          // Live wins are Progress rows with the cheer pattern (no
+          // Accomplishment rows exist live); fetch both types and let
+          // summarizeCheer/isCheerWin apply the exact deterministic filter.
+          .in("entry_type", ["Accomplishment", "Progress"])
           .limit(1000);
         if (winError) throw new Error(String(winError.message || "Wins scan failed (check daily_logs.entry_type)."));
         const fresh = summarizeCheer(

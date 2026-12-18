@@ -1098,9 +1098,16 @@ export function verifySecurityEvidence(
 
 // ---------------------------------------------------------------------------
 // Cheer slice: cheer_wins_verify + boss_verify_cheer_wins
-// Read-only Done-vs-Wall-of-Wins matching. Wins live in daily_logs with
-// entry_type='Accomplishment' (app cheerMessage/triggerCelebration) and no
-// task link, so matching is normalized-title containment, reported plainly.
+// Read-only Done-vs-Wall-of-Wins matching. Live check 2026-12-18:
+// daily_logs has only entry_type 'Progress' (132) and 'Report' (182) --
+// no 'Accomplishment' rows. Real wins are Progress rows written by the
+// app's cheerMessage/triggerCelebration as
+// "🏆 <title> — completed! Cheer Bot says: …". A row counts as a win iff
+// entry_type='Accomplishment' (kept for compatibility) OR entry_type=
+// 'Progress' AND text matches that exact cheer pattern (isCheerWin).
+// Plain Progress daily records and Report rows never count. No task
+// link exists, so matching is normalized-title containment, reported
+// plainly.
 // HARD LINE: Cheer never posts/publishes/sends anything. There is no
 // posting action in this worker at all; any future post needs Christina's
 // approval of the exact text first. Slice 1 also fixes nothing silently:
@@ -1133,13 +1140,25 @@ export interface CheerEvidence {
   orphan_wins: CheerWinBrief[];
   ambiguous: Array<{ kind: "win_matches_multiple_done" | "done_matches_multiple_wins"; id: string; label: string; match_ids: string[] }>;
   match_method: "normalized-title-containment";
-  win_entry_type: "Accomplishment";
+  win_source: "daily_logs:Accomplishment-or-Progress-cheer-pattern";
   posted: false;
   truncated: boolean;
 }
 
 export function cheerWinsIdempotencyKey(userId: string, scanDate: string): string {
   return `cheer-wins:${userId}:${scanDate}`;
+}
+
+// Deterministic win filter (see header). The Progress branch requires the
+// full cheer pattern -- trophy, title, completed marker, and the
+// "Cheer Bot says:" signature -- so ordinary Progress records that merely
+// mention a task title are not wins.
+const CHEER_WIN_PATTERN = /^\s*🏆\s+.+?\s+[—–-]\s+completed!\s+Cheer Bot says:/s;
+
+export function isCheerWin(row: WinRow): boolean {
+  if (row.entry_type === "Accomplishment") return true;
+  if (row.entry_type !== "Progress") return false;
+  return CHEER_WIN_PATTERN.test(row.text ?? "");
 }
 
 const CHEER_LIST_CAP = 25;
@@ -1155,7 +1174,7 @@ export function summarizeCheer(
   scannedAt: string,
 ): CheerEvidence {
   const done = tasks.filter((t) => t.status === "Done");
-  const scopedWins = wins.filter((w) => (w.entry_type ?? "Accomplishment") === "Accomplishment");
+  const scopedWins = wins.filter(isCheerWin);
   const doneNorm = done.map((t) => normalizeTitle(t.title));
   const winNorm = scopedWins.map((w) => normalizeTitle(w.text));
   const doneMatches: number[][] = done.map(() => []);
@@ -1205,7 +1224,7 @@ export function summarizeCheer(
       .map((w) => ({ id: w.id, entry_date: w.entry_date, text: w.text.slice(0, 200) })),
     ambiguous: ambiguous.slice(0, CHEER_LIST_CAP),
     match_method: "normalized-title-containment",
-    win_entry_type: "Accomplishment",
+    win_source: "daily_logs:Accomplishment-or-Progress-cheer-pattern",
     posted: false,
     truncated: missing.length > CHEER_LIST_CAP || orphan.length > CHEER_LIST_CAP || ambiguous.length > CHEER_LIST_CAP,
   };
@@ -1237,6 +1256,7 @@ export function verifyCheerEvidence(
     mismatches.push(`scan_date: reported ${rep.scan_date ?? "null"}, fresh ${fresh.scan_date}`);
   }
   if (rep.match_method !== fresh.match_method) mismatches.push("match_method mismatch");
+  if (rep.win_source !== fresh.win_source) mismatches.push("win_source mismatch");
   if (rep.posted !== false) mismatches.push("evidence.posted must be false (Cheer never posts)");
   const countFields = [
     "done_count", "wins_count", "matched_count", "missing_win_count",
