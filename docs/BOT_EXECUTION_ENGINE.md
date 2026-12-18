@@ -1,4 +1,4 @@
-# Bot Execution Engine — Deadline Bot + Tasky + Brainy slices
+# Bot Execution Engine — Deadline Bot + Tasky + Brainy + Secretary slices
 
 **Heal. Reflect. Rise.** A bot saying it did something is not proof. This
 engine makes a bot *prove* it: every job is claimed with a lease, completed
@@ -264,7 +264,7 @@ Rollback: undeploy the updated worker, drop `enqueue_tasky_task`,
 claim/complete/reaper RPCs from the Deadline migration. No data is
 altered by the migration itself.
 
-## Brainy slice (approved 2026-12-18, draft — not merged/deployed yet)
+## Brainy slice (approved 2026-12-18, proven live Dec 18)
 
 Third slice, after Deadline and Tasky proofs. Brainy spots patterns;
 Boss verifies; Christina decides. Brainy never acts on its own findings.
@@ -321,4 +321,74 @@ honest mismatch.
 
 Rollback: undeploy the updated worker, drop `enqueue_brainy_scan`, and
 restore claim/complete/reaper RPCs from the Tasky migration. The
+migration alters no data.
+
+
+## Secretary slice (approved 2026-12-18, draft — not merged/deployed yet)
+
+Fourth slice, after Deadline, Tasky, and Brainy proofs. Secretary records
+the day; Boss recounts; Christina reads. The report is job output only.
+
+- **`secretary_daily_report`** — deterministic read-only report for a
+  report date, America/Chicago day windows: tasks completed that day,
+  tasks created, open tasks, overdue open tasks; bot jobs completed,
+  failed, and Boss-verified that day; jobs awaiting approval now. Title
+  lists (completed / overdue / awaiting approval) capped at 10, sorted.
+  The report chain excludes itself from bot-job counts so Boss recounting
+  after the Secretary job completes sees the same numbers. One-paragraph
+  summary built from counts — no Gemini in slice 1. **Never written to
+  `daily_logs`, never sent or published anywhere.** Saving report history
+  is a later decision for Christina.
+- **`boss_verify_secretary_report`** — completing a report enqueues a Boss
+  child job. Boss recounts the same windows and compares counts and title
+  lists canonically (sorted-key deep-equal; JSON key order and title order
+  never cause false mismatches — the Brainy lesson). Exact match → parent
+  stamped `verified_by='Boss Bot'`. Drift → `verified=false` with
+  mismatches, parent not marked verified.
+- **Approval policy:** read-only, `approval_required=false` /
+  `not_required` like `deadline_scan`. Enqueue is the secret holder's /
+  Boss's call. Emergency Stop blocks enqueue, claim, and completion.
+  Audit via `bot_jobs_execution_audit`; retry/dead-letter inherited.
+- **Idempotency:** one report per owner per day
+  (`secretary-report:<user_id>:<date>`); one verification per report
+  (`boss-verify-secretary:<job_id>`).
+- **Allowlist:** eight types now — the six above plus
+  `secretary_daily_report`, `boss_verify_secretary_report` — in all four
+  places (`handler.ts`, claim RPC, complete RPC + evidence branches,
+  reaper RPC). Still no publish/send/spend/deploy/security handlers.
+  Complete RPC validates Secretary evidence: action, scanned_at,
+  report_date matching the job payload, counts all non-negative integers.
+
+Pieces: migration
+`supabase/migrations/20261218190000_secretary_daily_report.sql`, worker
+dispatch + `enqueue_secretary_report` action in
+`supabase/functions/bot-worker/index.ts`, pure logic + tests in
+`handler.ts`/`handler.test.ts`. No new tables and no `daily_logs` access:
+`tasks` columns (created_at/completed_at/due_date/status/title) and
+`bot_jobs` columns (status/action_type/approval_status/completed_at/
+verified_at/title) were confirmed in the 2026-12-15/16 live checks.
+Schema checks Christina should still run before the migration paste
+(read-only): confirm `bot_jobs.verified_at` exists live, and the shared
+batch from the other-bots drafts (`daily_logs` shape, live-only tables,
+category values, bot_jobs constraints, storage taxonomy, deployed
+functions) before later bots — Secretary itself does not depend on them.
+
+Manual trigger (secret holder only, after merge + deploy approvals):
+
+```sh
+curl -X POST "$SUPABASE_URL/functions/v1/bot-worker" \
+  -H "x-bot-worker-secret: <redacted>" \
+  -d '{"action":"enqueue_secretary_report","user_id":"<owner uuid>"}'
+# then run_queue as above; report + Boss verification finish in one run
+```
+
+Proof: enqueue twice (second `created:false`), `run_queue`, both jobs
+completed, Secretary job `verified_by='Boss Bot'`, result text is the
+one-paragraph summary, audit rows for both jobs, counts spot-checked
+against the app. Negative tests: Emergency Stop on → enqueue/run
+refused; complete a task between report and verification → honest
+mismatch.
+
+Rollback: undeploy the updated worker, drop `enqueue_secretary_report`,
+and restore claim/complete/reaper RPCs from the Brainy migration. The
 migration alters no data.

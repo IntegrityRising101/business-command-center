@@ -1,6 +1,7 @@
 // Bot Execution Engine worker — Deadline Bot deadline_scan (read-only),
 // Tasky tasky_execute_task (guarded status lifecycle + structured check),
-// and Brainy brainy_analysis_scan (read-only pattern analysis),
+// Brainy brainy_analysis_scan (read-only pattern analysis), and Secretary
+// secretary_daily_report (deterministic daily report, job output only),
 // each with Boss verification. No publish/send/spend/deploy/security
 // action types exist in this worker.
 //
@@ -11,6 +12,7 @@
 //   POST { "action": "enqueue_deadline_scan", "user_id": "<owner uuid>", "scan_date": "YYYY-MM-DD"? }
 //   POST { "action": "enqueue_tasky_task", "user_id": "<owner uuid>", "task_id": "<task uuid>" }
 //   POST { "action": "enqueue_brainy_scan", "user_id": "<owner uuid>", "scan_date": "YYYY-MM-DD"? }
+//   POST { "action": "enqueue_secretary_report", "user_id": "<owner uuid>", "report_date": "YYYY-MM-DD"? }
 //   POST { "action": "run_queue", "batch": 5? }
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 import {
@@ -18,9 +20,12 @@ import {
   isAllowedActionType,
   summarizeBrainy,
   summarizeDeadlines,
+  summarizeSecretary,
   verifyBrainyEvidence,
   verifyDeadlineEvidence,
+  verifySecretaryEvidence,
   verifyTaskyEvidence,
+  type BotJobRow,
   type TaskCheck,
   type TaskRow,
 } from "./handler.ts";
@@ -99,6 +104,23 @@ Deno.serve(async (req) => {
     const { data, error } = await admin.rpc("enqueue_brainy_scan", {
       p_user_id: userId,
       p_scan_date: scanDate,
+      p_requested_by: "Boss Bot",
+    });
+    if (error) return json({ error: String(error.message || "Enqueue failed.") }, 400);
+    return json({ enqueued: data });
+  }
+
+  if (body?.action === "enqueue_secretary_report") {
+    const userId = body?.user_id;
+    if (typeof userId !== "string" || !/^[0-9a-f-]{36}$/i.test(userId)) {
+      return json({ error: "Invalid owner identifier." }, 400);
+    }
+    const reportDate = typeof body?.report_date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.report_date)
+      ? body.report_date
+      : null;
+    const { data, error } = await admin.rpc("enqueue_secretary_report", {
+      p_user_id: userId,
+      p_report_date: reportDate,
       p_requested_by: "Boss Bot",
     });
     if (error) return json({ error: String(error.message || "Enqueue failed.") }, 400);
@@ -196,6 +218,43 @@ Deno.serve(async (req) => {
           output = verification;
           resultText = verification.verified
             ? "Boss verification passed: Brainy evidence counts match a fresh scan."
+            : `Boss verification found mismatches: ${verification.mismatches.join("; ")}`;
+        }
+      } else if (job.action_type === "secretary_daily_report" || job.action_type === "boss_verify_secretary_report") {
+        const reportDate = typeof job.input_payload?.report_date === "string"
+          ? job.input_payload.report_date
+          : today;
+        const { data: tasks, error: taskError } = await admin
+          .from("tasks")
+          .select("id,title,status,priority,due_date,assigned_to,created_at,completed_at")
+          .eq("user_id", job.user_id)
+          .limit(1000);
+        if (taskError) throw new Error(String(taskError.message || "Task read failed."));
+        const { data: jobs, error: jobError } = await admin
+          .from("bot_jobs")
+          .select("id,title,status,action_type,approval_status,created_at,completed_at,verified_at")
+          .eq("user_id", job.user_id)
+          .limit(1000);
+        if (jobError) throw new Error(String(jobError.message || "Bot job read failed."));
+        const fresh = summarizeSecretary(
+          (tasks ?? []) as TaskRow[], (jobs ?? []) as BotJobRow[], reportDate, now.toISOString());
+        if (job.action_type === "secretary_daily_report") {
+          output = fresh;
+          resultText = fresh.summary;
+        } else {
+          const parentId = job.parent_job_id ?? job.input_payload?.parent_job_id;
+          if (typeof parentId !== "string") throw new Error("Verification job has no parent job.");
+          const { data: parent, error: parentError } = await admin
+            .from("bot_jobs")
+            .select("id,output_payload,status")
+            .eq("id", parentId)
+            .eq("user_id", job.user_id)
+            .single();
+          if (parentError || !parent) throw new Error("Parent secretary_daily_report job not found.");
+          const verification = verifySecretaryEvidence(parentId, parent.output_payload, fresh, now.toISOString());
+          output = verification;
+          resultText = verification.verified
+            ? "Boss verification passed: Secretary report counts match a fresh recount."
             : `Boss verification found mismatches: ${verification.mismatches.join("; ")}`;
         }
       } else if (job.action_type === "tasky_execute_task") {
