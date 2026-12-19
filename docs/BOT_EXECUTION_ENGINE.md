@@ -729,3 +729,71 @@ proof).
 Rollback: undeploy the updated worker, drop `enqueue_maily_draft` and
 `maily_task_check`, restore claim/complete/reaper RPCs from the Doc
 migration. The migration alters no data.
+
+## Scout slice (scout_research_queue_scan)
+
+`scout_research_queue_scan` + `boss_verify_scout_scan`, approved by
+Christina 2026-12-18 after Deadline, Tasky, Brainy, Secretary,
+Program Manager, Build Secretary, Security Monitor, Cheer, Doc, and
+Maily proofs — the last of the twelve bots. **Honest research queue
+report only.** Research tasks are identified by assignee: a
+comma-separated `assigned_to` token equal (case-insensitive) to
+`Scout` (canonical name in `BotTeam.jsx` / `App.jsx`) or `Scout Bot`
+(live value: Christina's 2026-12-18 check showed 8 tasks assigned
+`Scout Bot`, plus `Scout` inside multi-assignee strings; substring
+matches like `Scoutmaster` do not count). Counts: total / open /
+done / blocked / overdue / undated, lacking source evidence (stated
+heuristic: no URL in `notes`/`expected_outcome`), by status, open by
+category, oldest open capped 25. **HARD LINES: no web access, no
+findings, nothing invented** — evidence carries `web_accessed:false`
+and `findings_count:0`, enforced in the complete RPC; there is no
+fetch/search/publish action type. Real research is a later slice
+needing a search tool, a citations store (Christina decides — new
+table), and a structural source-per-claim rule.
+
+- **Allowlist:** twenty-two types now — the twenty above plus
+  `scout_research_queue_scan`, `boss_verify_scout_scan` — in all
+  four places.
+- **Approval gate:** read-only, `approval_required=false`,
+  `approval_status='not_required'`; Emergency Stop blocks enqueue,
+  claim, and completion.
+- **Boss verification:** recounts with the same identification rule,
+  canonical (sorted-key) compare; rejects evidence claiming web
+  access or findings; stamps `verified_by='Boss Bot'` only on exact
+  match.
+
+Pieces: migration
+`supabase/migrations/20261218260000_scout_research_queue_scan.sql`,
+worker dispatch + `enqueue_scout_scan` action, pure logic + tests.
+No new tables.
+
+**SCHEMA CHECK — Christina runs BEFORE the migration is pasted**
+(read-only, Supabase SQL Editor, paste results back):
+
+```sql
+select assigned_to, status, count(*) from public.tasks
+where assigned_to ilike '%scout%' group by 1, 2 order by 1, 2;
+select category, count(*) from public.tasks group by 1 order by 1;
+select title, status, assigned_to,
+       (notes ~* 'https?://|www\.') as notes_has_url,
+       (expected_outcome ~* 'https?://|www\.') as outcome_has_url
+from public.tasks where assigned_to ilike '%scout%'
+order by created_at limit 10;
+```
+
+Expected: assignee tokens include `Scout Bot` and/or `Scout`
+(possibly inside multi-assignee strings); statuses only
+`Planned`/`In Progress`/`Blocked`/`Done`. If research tasks are
+marked some other way live (e.g. only by category), stop and
+reconcile the identification rule before pasting.
+
+Manual trigger (secret holder only, after schema check + merge +
+deploy approvals): `enqueue_scout_scan` with owner user_id (optional
+scan_date), enqueue twice, then `run_queue`. Proof: both jobs
+completed, Scout job `verified_by='Boss Bot'`, audit rows, queue
+list spot-checked against the app, `web_accessed:false` /
+`findings_count:0` in output.
+
+Rollback: undeploy the updated worker, drop `enqueue_scout_scan`,
+restore claim/complete/reaper RPCs from the Maily migration. The
+migration alters no data.

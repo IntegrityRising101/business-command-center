@@ -1,4 +1,4 @@
-// Pure handler logic for the Bot Execution Engine (Deadline + Tasky + Brainy + Secretary + Program Manager + Build Secretary + Security Monitor + Cheer + Doc + Maily).
+// Pure handler logic for the Bot Execution Engine (Deadline + Tasky + Brainy + Secretary + Program Manager + Build Secretary + Security Monitor + Cheer + Doc + Maily + Scout).
 // No I/O here so it can be unit-tested without Supabase or Deno globals.
 
 export interface TaskRow {
@@ -13,6 +13,7 @@ export interface TaskRow {
   updated_at?: string | null;
   completed_at?: string | null;
   expected_outcome?: string | null;
+  notes?: string | null;
 }
 
 export interface DeadlineEvidence {
@@ -155,6 +156,8 @@ export const ALLOWED_ACTION_TYPES = [
   "boss_verify_doc_scan",
   "maily_draft",
   "boss_verify_maily_draft",
+  "scout_research_queue_scan",
+  "boss_verify_scout_scan",
 ] as const;
 export type AllowedActionType = (typeof ALLOWED_ACTION_TYPES)[number];
 
@@ -1576,6 +1579,171 @@ export function verifyMailyEvidence(
     task_id: rep.task_id ?? freshTask?.id ?? null,
     sent: typeof rep.sent === "boolean" ? rep.sent : null,
     send_job_count: sendJobCount,
+    mismatches,
+  };
+}
+
+
+// ---------------------------------------------------------------------------
+// Scout slice: scout_research_queue_scan + boss_verify_scout_scan
+// Honest research QUEUE report only. Research tasks are identified by
+// assignee: a comma-separated assigned_to token equal (case-insensitive)
+// to 'Scout' (canonical name in BotTeam.jsx / App.jsx) or 'Scout Bot'
+// (live value Christina's 2026-12-18 check showed 8 such tasks, plus
+// 'Scout' inside multi-assignee strings). Source evidence is a stated
+// heuristic: a URL in notes or expected_outcome. HARD LINES: no web
+// access, no findings, nothing invented -- evidence carries
+// web_accessed:false and findings_count:0, enforced in the complete
+// RPC. Real research is a later slice needing a search tool, a
+// citations store (Christina decides), and source-per-claim rules.
+// ---------------------------------------------------------------------------
+
+export const SCOUT_IDENTIFICATION_RULE =
+  "assigned_to comma-token equals 'Scout' or 'Scout Bot' (case-insensitive)";
+
+export function isScoutAssignee(assignedTo: string | null | undefined): boolean {
+  if (!assignedTo) return false;
+  return assignedTo.split(",")
+    .map((x) => x.trim().replace(/\.+$/, "").toLowerCase())
+    .some((x) => x === "scout" || x === "scout bot");
+}
+
+export function hasSourceUrl(task: TaskRow): boolean {
+  const text = `${task.notes ?? ""} ${task.expected_outcome ?? ""}`;
+  return /https?:\/\/\S+|www\.\S+/i.test(text);
+}
+
+export interface ScoutTaskBrief {
+  id: string; title: string; status: string; priority: string | null;
+  due_date: string | null; category: string | null;
+  assigned_to: string | null; created_at: string | null;
+  has_source_url: boolean;
+}
+
+export interface ScoutEvidence {
+  action: "scout_research_queue_scan";
+  scanned_at: string;
+  scan_date: string;
+  identification_rule: string;
+  web_accessed: false;
+  findings_count: 0;
+  research_total: number;
+  research_open: number;
+  research_done: number;
+  blocked_count: number;
+  overdue_count: number;
+  undated_count: number;
+  missing_evidence_count: number;
+  with_source_count: number;
+  multi_assignee_count: number;
+  by_status: Record<string, number>;
+  open_by_category: Record<string, number>;
+  oldest_research: ScoutTaskBrief[];
+  truncated: boolean;
+}
+
+export function scoutScanIdempotencyKey(userId: string, scanDate: string): string {
+  return `scout-scan:${userId}:${scanDate}`;
+}
+
+const SCOUT_LIST_CAP = 25;
+
+export function summarizeScout(
+  tasks: TaskRow[],
+  scanDate: string,
+  scannedAt: string,
+): ScoutEvidence {
+  const research = tasks.filter((t) => isScoutAssignee(t.assigned_to));
+  const open = research.filter((t) => t.status !== "Done");
+  const byStatus: Record<string, number> = {};
+  for (const t of research) byStatus[t.status] = (byStatus[t.status] ?? 0) + 1;
+  const byCategory: Record<string, number> = {};
+  for (const t of open) {
+    const cat = t.category && t.category.trim() ? t.category : "(uncategorized)";
+    byCategory[cat] = (byCategory[cat] ?? 0) + 1;
+  }
+  const sorted = (r: Record<string, number>) => Object.fromEntries(
+    Object.entries(r).sort(([a], [b]) => a.localeCompare(b)));
+  const oldest = [...open].sort((a, b) =>
+    String(a.created_at ?? "9999").localeCompare(String(b.created_at ?? "9999")) ||
+    a.title.localeCompare(b.title) || a.id.localeCompare(b.id));
+  return {
+    action: "scout_research_queue_scan",
+    scanned_at: scannedAt,
+    scan_date: scanDate,
+    identification_rule: SCOUT_IDENTIFICATION_RULE,
+    web_accessed: false,
+    findings_count: 0,
+    research_total: research.length,
+    research_open: open.length,
+    research_done: research.length - open.length,
+    blocked_count: open.filter((t) => t.status === "Blocked").length,
+    overdue_count: open.filter((t) => t.due_date !== null && t.due_date < scanDate).length,
+    undated_count: open.filter((t) => !t.due_date).length,
+    missing_evidence_count: open.filter((t) => !hasSourceUrl(t)).length,
+    with_source_count: open.filter((t) => hasSourceUrl(t)).length,
+    multi_assignee_count: open.filter((t) => isMultiAssignee(t.assigned_to)).length,
+    by_status: sorted(byStatus),
+    open_by_category: sorted(byCategory),
+    oldest_research: oldest.slice(0, SCOUT_LIST_CAP).map((t) => ({
+      id: t.id, title: t.title, status: t.status, priority: t.priority,
+      due_date: t.due_date, category: t.category ?? null,
+      assigned_to: t.assigned_to, created_at: t.created_at ?? null,
+      has_source_url: hasSourceUrl(t),
+    })),
+    truncated: oldest.length > SCOUT_LIST_CAP,
+  };
+}
+
+export interface ScoutVerificationResult {
+  action: "boss_verify_scout_scan";
+  verified: boolean;
+  verified_at: string;
+  parent_job_id: string;
+  reported_research_open: number | null;
+  fresh_research_open: number;
+  mismatches: string[];
+}
+
+// Boss recounts the queue with the same identification rule; canonical
+// compare so jsonb key order never causes false mismatches. Evidence
+// claiming web access or findings is rejected outright.
+export function verifyScoutEvidence(
+  parentJobId: string,
+  reported: unknown,
+  fresh: ScoutEvidence,
+  verifiedAt: string,
+): ScoutVerificationResult {
+  const mismatches: string[] = [];
+  const rep = (reported ?? {}) as Partial<ScoutEvidence>;
+  if (rep.action !== "scout_research_queue_scan") {
+    mismatches.push("evidence.action is not scout_research_queue_scan");
+  }
+  if (!rep.scanned_at) mismatches.push("evidence.scanned_at missing");
+  if (rep.web_accessed !== false) {
+    mismatches.push("evidence.web_accessed must be false (Scout slice 1 has no web access)");
+  }
+  if (rep.findings_count !== 0) {
+    mismatches.push("evidence.findings_count must be 0 (no invented findings)");
+  }
+  const fields = [
+    "scan_date", "identification_rule", "research_total", "research_open",
+    "research_done", "blocked_count", "overdue_count", "undated_count",
+    "missing_evidence_count", "with_source_count", "multi_assignee_count",
+    "by_status", "open_by_category", "oldest_research", "truncated",
+  ] as const;
+  for (const f of fields) {
+    if (canonicalJson(rep[f] ?? null) !== canonicalJson(fresh[f])) {
+      mismatches.push(`${f}: reported ${canonicalJson(rep[f] ?? null)}, fresh ${canonicalJson(fresh[f])}`);
+    }
+  }
+  return {
+    action: "boss_verify_scout_scan",
+    verified: mismatches.length === 0,
+    verified_at: verifiedAt,
+    parent_job_id: parentJobId,
+    reported_research_open: rep.research_open ?? null,
+    fresh_research_open: fresh.research_open,
     mismatches,
   };
 }
