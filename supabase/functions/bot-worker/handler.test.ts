@@ -1,9 +1,11 @@
 // Deno tests for the pure handler logic. Run: deno test handler.test.ts
 import {
   brainyScanIdempotencyKey,
+  buildMailyDraft,
   buildScanIdempotencyKey,
   cheerWinsIdempotencyKey,
   docScanIdempotencyKey,
+  mailyDraftIdempotencyKey,
   chicagoDate,
   deadlineScanIdempotencyKey,
   decideTaskyOutcome,
@@ -25,6 +27,7 @@ import {
   verifyBuildEvidence,
   verifyCheerEvidence,
   verifyDocEvidence,
+  verifyMailyEvidence,
   verifyDeadlineEvidence,
   verifyPmEvidence,
   verifySecretaryEvidence,
@@ -522,5 +525,72 @@ Deno.test("doc allowlist and idempotency key", () => {
   assertEquals(isAllowedActionType("doc_read_contents"), false, "no content read action");
   const key = docScanIdempotencyKey("11111111-1111-4111-8111-111111111111", "2026-12-18");
   assertEquals(key, "doc-scan:11111111-1111-4111-8111-111111111111:2026-12-18", "key");
+  if (key.length < 8 || key.length > 160) throw new Error(`key length ${key.length} outside 8-160`);
+});
+
+
+const mailyTask = {
+  id: "task-maily-1", title: "Introduce Integrity Rising to the library",
+  notes: "I would love to connect about a free workshop for your patrons.",
+  expected_outcome: "A reply from the library coordinator",
+  assigned_to: "Maily", status: "Planned",
+};
+
+Deno.test("buildMailyDraft renders the deterministic pending template, never sent", () => {
+  const ev = buildMailyDraft(mailyTask, "2026-12-18T18:00:00Z");
+  assertEquals(ev.action, "maily_draft", "action");
+  assertEquals(ev.draft_status, "pending_owner_approval", "pending");
+  assertEquals(ev.sent, false, "never sent");
+  assertEquals(ev.template_version, "maily-template-v1", "template");
+  if (!ev.draft_subject.includes("Introduce Integrity Rising to the library")) {
+    throw new Error(`subject missing title: ${ev.draft_subject}`);
+  }
+  if (!ev.draft_body.includes("free workshop for your patrons")) {
+    throw new Error("body missing purpose from notes");
+  }
+  if (!ev.draft_body.endsWith("United by Truth, Driven by Purpose")) {
+    throw new Error("body missing Integrity Rising sign-off");
+  }
+  // Purpose falls back notes -> expected_outcome -> title.
+  const noNotes = buildMailyDraft({ ...mailyTask, notes: null }, "t");
+  if (!noNotes.draft_body.includes("reply from the library coordinator")) {
+    throw new Error("expected_outcome fallback failed");
+  }
+  const bare = buildMailyDraft({ ...mailyTask, notes: "  ", expected_outcome: null }, "t");
+  if (!bare.draft_body.includes("Introduce Integrity Rising to the library")) {
+    throw new Error("title fallback failed");
+  }
+  // Deterministic: same task + timestamp, identical draft.
+  assertEquals(buildMailyDraft(mailyTask, "2026-12-18T18:00:00Z"), ev, "deterministic");
+});
+
+Deno.test("verifyMailyEvidence ignores JSON key order, fails on sent/pending/drift/send-job", () => {
+  const ev = buildMailyDraft(mailyTask, "2026-12-18T18:00:00Z");
+  const reported = Object.fromEntries(Object.entries(ev).reverse());
+  const v = verifyMailyEvidence("job-1", reported, mailyTask, 0, "t");
+  assertEquals(v.verified, true, "key order is not a mismatch");
+  assertEquals(v.mismatches, [], "no mismatches");
+  assertEquals(verifyMailyEvidence("job-1", { ...ev, sent: true }, mailyTask, 0, "t").verified,
+    false, "sent=true rejected");
+  assertEquals(verifyMailyEvidence("job-1", { ...ev, draft_status: "approved" }, mailyTask, 0, "t").verified,
+    false, "non-pending rejected");
+  assertEquals(verifyMailyEvidence("job-1", ev, { ...mailyTask, notes: "changed" }, 0, "t").verified,
+    false, "task drift");
+  assertEquals(verifyMailyEvidence("job-1", ev, { ...mailyTask, assigned_to: "Tasky" }, 0, "t").verified,
+    false, "reassignment");
+  assertEquals(verifyMailyEvidence("job-1", ev, mailyTask, 1, "t").verified,
+    false, "send-type job exists");
+  assertEquals(verifyMailyEvidence("job-1", null, mailyTask, 0, "t").verified, false, "missing");
+  assertEquals(verifyMailyEvidence("job-1", ev, null, 0, "t").verified, false, "task gone");
+});
+
+Deno.test("maily allowlist and idempotency key", () => {
+  assertEquals(isAllowedActionType("maily_draft"), true, "maily allowed");
+  assertEquals(isAllowedActionType("boss_verify_maily_draft"), true, "boss maily allowed");
+  assertEquals(isAllowedActionType("maily_send"), false, "no send action");
+  assertEquals(isAllowedActionType("send_email"), false, "no email send action");
+  assertEquals(isAllowedActionType("publish_post"), false, "no publish action");
+  const key = mailyDraftIdempotencyKey("11111111-1111-4111-8111-111111111111");
+  assertEquals(key, "maily-draft:11111111-1111-4111-8111-111111111111", "key");
   if (key.length < 8 || key.length > 160) throw new Error(`key length ${key.length} outside 8-160`);
 });

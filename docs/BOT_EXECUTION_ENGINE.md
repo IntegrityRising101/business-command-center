@@ -661,3 +661,71 @@ spot-checked in the Supabase Storage UI, nothing read or modified.
 Rollback: undeploy the updated worker, drop `enqueue_doc_scan`, and
 restore claim/complete/reaper RPCs from the Cheer migration. The
 migration alters no data.
+
+## Maily slice (maily_draft)
+
+`maily_draft` + `boss_verify_maily_draft`, approved by Christina
+2026-12-18 after Deadline, Tasky, Brainy, Secretary, Program Manager,
+Build Secretary, Security Monitor, Cheer, and Doc proofs. **Draft
+only**, task-scoped like Tasky: a task assigned to `Maily` (exact name
+in `BotTeam.jsx` / `App.jsx`) that passes the owner-approval gate gets
+a deterministic template draft — greeting, purpose from
+notes → expected_outcome → title, closing, Integrity Rising sign-off
+(mirroring the app's Maily draft builder) — saved in job output as
+`draft_status:"pending_owner_approval"`, `sent:false`,
+`template_version:"maily-template-v1"`. Task status is not changed.
+**HARD LINE: Maily cannot send — no email connector, no send action
+type, and no recipient exists in the worker, by design.** The complete
+RPC structurally refuses evidence unless pending + `sent=false`.
+Sending is a separate future decision (approved connector,
+per-message exact recipient + text approval, consent/opt-out rules);
+Christina copies/sends approved drafts herself meanwhile. Drafts live
+in job output in slice 1; a drafts table only if Christina asks.
+
+- **Allowlist:** twenty types now — the eighteen above plus
+  `maily_draft`, `boss_verify_maily_draft` — in all four places.
+- **Approval gate:** enqueue is owner-approved (Tasky model),
+  `approval_required=true`, `approval_status='approved'` after the
+  gate check; claim re-enforces; worker re-checks assignment +
+  approval at execution time via `maily_task_check`. Approval-flagged
+  tasks are refused unless owner approval is recorded (live gate
+  reconciled 2026-12-16).
+- **Boss verification:** re-reads the task, rebuilds the template
+  draft, canonical (sorted-key) compare; verifies pending +
+  `sent=false` + still assigned to Maily + zero send-type jobs for the
+  task; stamps `verified_by='Boss Bot'` only on exact match.
+
+Pieces: migration `supabase/migrations/20261218250000_maily_draft.sql`,
+worker dispatch + `enqueue_maily_draft` action, pure logic + tests.
+No new tables.
+
+**SCHEMA CHECK — Christina runs BEFORE the migration is pasted**
+(read-only, Supabase SQL Editor, paste results back):
+
+```sql
+select assigned_to, approval_required, approval_status, count(*)
+from public.tasks group by 1, 2, 3 order by 1, 2, 3;
+select column_name, data_type from information_schema.columns
+where table_schema = 'public' and table_name = 'tasks'
+  and column_name in ('notes', 'expected_outcome',
+                      'owner_approved_by', 'owner_approved_at')
+order by column_name;
+```
+
+Expected: assignee values include exact `Maily` for the proof task
+(or Christina creates/assigns one first); approval_status values only
+`not_required`/`pending`/`approved`/`rejected`; all four columns
+present. If the assignee spelling differs live, stop and reconcile
+before pasting.
+
+Manual trigger (secret holder only, after schema check + merge +
+deploy approvals): create a test task assigned to Maily (approval not
+required, or owner-approved), `enqueue_maily_draft` with owner user_id
++ task_id twice, then `run_queue`. Proof: both jobs completed, Maily
+job `verified_by='Boss Bot'`, draft in output pending + `sent:false`,
+audit rows, nothing sent (no send path exists — that absence is the
+proof).
+
+Rollback: undeploy the updated worker, drop `enqueue_maily_draft` and
+`maily_task_check`, restore claim/complete/reaper RPCs from the Doc
+migration. The migration alters no data.

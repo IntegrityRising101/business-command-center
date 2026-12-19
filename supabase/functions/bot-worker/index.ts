@@ -8,7 +8,9 @@
 // never inspects live policies or changes security settings), and Cheer
 // cheer_wins_verify (read-only Done-vs-wins matching; NEVER posts), and Doc
 // doc_metadata_scan (storage metadata only; never reads contents or
-// moves/renames/deletes), each
+// moves/renames/deletes), and Maily maily_draft (deterministic template
+// draft in job output, pending owner approval; NEVER sends — no email
+// connector or send action exists), each
 // with Boss verification. No publish/send/spend/deploy/security-change
 // action types exist in this worker.
 //
@@ -24,10 +26,12 @@
 //   POST { "action": "enqueue_build_scan", "user_id": "<owner uuid>", "scan_date": "YYYY-MM-DD"? }
 //   POST { "action": "enqueue_security_scan", "user_id": "<owner uuid>", "scan_date": "YYYY-MM-DD"? }
 //   POST { "action": "enqueue_cheer_verify", "user_id": "<owner uuid>", "scan_date": "YYYY-MM-DD"? }
+//   POST { "action": "enqueue_maily_draft", "user_id": "<owner uuid>", "task_id": "<task uuid>" }
 //   POST { "action": "enqueue_doc_scan", "user_id": "<owner uuid>", "scan_date": "YYYY-MM-DD"? }
 //   POST { "action": "run_queue", "batch": 5? }
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 import {
+  buildMailyDraft,
   decideTaskyOutcome,
   isAllowedActionType,
   summarizeBrainy,
@@ -43,6 +47,7 @@ import {
   verifyBuildEvidence,
   verifyCheerEvidence,
   verifyDocEvidence,
+  verifyMailyEvidence,
   verifyDeadlineEvidence,
   verifyPmEvidence,
   verifySecretaryEvidence,
@@ -52,6 +57,7 @@ import {
   type TaskCheck,
   type TaskRow,
   type DocObjectRow,
+  type MailyTaskRow,
   type WinRow,
 } from "./handler.ts";
 
@@ -232,6 +238,26 @@ Deno.serve(async (req) => {
     const { data, error } = await admin.rpc("enqueue_doc_scan", {
       p_user_id: userId,
       p_scan_date: scanDate,
+      p_requested_by: "Boss Bot",
+    });
+    if (error) return json({ error: String(error.message || "Enqueue failed.") }, 400);
+    return json({ enqueued: data });
+  }
+
+  if (body?.action === "enqueue_maily_draft") {
+    const userId = body?.user_id;
+    const taskId = body?.task_id;
+    const uuid = /^[0-9a-f-]{36}$/i;
+    if (typeof userId !== "string" || !uuid.test(userId) ||
+        typeof taskId !== "string" || !uuid.test(taskId)) {
+      return json({ error: "Invalid owner or task identifier." }, 400);
+    }
+    // Owner-approved enqueue is the approval (Tasky model); the RPC
+    // validates Maily assignment/approval/stop, claim re-enforces it.
+    // Draft only: nothing is sent, ever, by this worker.
+    const { data, error } = await admin.rpc("enqueue_maily_draft", {
+      p_user_id: userId,
+      p_task_id: taskId,
       p_requested_by: "Boss Bot",
     });
     if (error) return json({ error: String(error.message || "Enqueue failed.") }, 400);
@@ -588,6 +614,72 @@ Deno.serve(async (req) => {
           output = verification;
           resultText = verification.verified
             ? "Boss verification passed: Doc metadata counts and folders match a fresh scan."
+            : `Boss verification found mismatches: ${verification.mismatches.join("; ")}`;
+        }
+      } else if (job.action_type === "maily_draft" || job.action_type === "boss_verify_maily_draft") {
+        // Draft only. The task is re-read through the guarded check RPC;
+        // assignment + owner-approval gate are re-checked at execution
+        // time, not only enqueue. No email connector, no recipient, no
+        // send call exists in this branch — or anywhere in this worker.
+        const readMailyTask = async (taskId: string): Promise<any> => {
+          const { data, error } = await admin.rpc("maily_task_check", {
+            p_user_id: job.user_id, p_task_id: taskId,
+          });
+          if (error || !data) throw new Error(String(error?.message || "Maily task check failed."));
+          return data;
+        };
+        const approvalGateOk = (t: any): boolean =>
+          !t.approval_required ||
+          (t.approval_status === "approved" &&
+            t.owner_approved_by === job.user_id &&
+            Boolean(t.owner_approved_at));
+        if (job.action_type === "maily_draft") {
+          const taskId = job.input_payload?.task_id ?? job.task_id;
+          if (typeof taskId !== "string") throw new Error("Maily job has no task_id.");
+          const task = await readMailyTask(taskId);
+          if (task.assigned_to !== "Maily") {
+            throw new Error(`Task is assigned to ${task.assigned_to ?? "nobody"}, not Maily.`);
+          }
+          if (!approvalGateOk(task)) {
+            throw new Error("Task requires owner approval before Maily can draft for it.");
+          }
+          const evidence = buildMailyDraft(task as MailyTaskRow, now.toISOString());
+          output = evidence;
+          resultText =
+            `Maily draft ready for "${evidence.task_title}": subject ` +
+            `"${evidence.draft_subject}", status pending_owner_approval. ` +
+            `Nothing sent — Christina reviews, copies, and sends herself.`;
+        } else {
+          const parentId = job.parent_job_id ?? job.input_payload?.parent_job_id;
+          if (typeof parentId !== "string") throw new Error("Verification job has no parent job.");
+          const { data: parent, error: parentError } = await admin
+            .from("bot_jobs")
+            .select("id,output_payload,status,task_id")
+            .eq("id", parentId)
+            .eq("user_id", job.user_id)
+            .single();
+          if (parentError || !parent) throw new Error("Parent maily_draft job not found.");
+          const taskId = (parent.output_payload as any)?.task_id ?? parent.task_id ??
+            job.input_payload?.task_id;
+          let freshTask: MailyTaskRow | null = null;
+          let sendJobCount = 0;
+          if (typeof taskId === "string") {
+            try { freshTask = await readMailyTask(taskId) as MailyTaskRow; } catch { freshTask = null; }
+            // No send action type is allowlisted; this count must stay 0.
+            const { count, error: countError } = await admin
+              .from("bot_jobs")
+              .select("id", { count: "exact", head: true })
+              .eq("user_id", job.user_id)
+              .eq("task_id", taskId)
+              .in("action_type", ["maily_send", "send_email", "email_send", "maily_send_email"]);
+            if (countError) throw new Error(String(countError.message || "Send-job check failed."));
+            sendJobCount = count ?? 0;
+          }
+          const verification = verifyMailyEvidence(
+            parentId, parent.output_payload, freshTask, sendJobCount, now.toISOString());
+          output = verification;
+          resultText = verification.verified
+            ? "Boss verification passed: Maily draft matches the task template, is pending owner approval, and nothing was sent."
             : `Boss verification found mismatches: ${verification.mismatches.join("; ")}`;
         }
       } else if (job.action_type === "tasky_execute_task") {

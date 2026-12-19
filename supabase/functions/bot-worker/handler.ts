@@ -1,4 +1,4 @@
-// Pure handler logic for the Bot Execution Engine (Deadline + Tasky + Brainy + Secretary + Program Manager + Build Secretary + Security Monitor + Cheer).
+// Pure handler logic for the Bot Execution Engine (Deadline + Tasky + Brainy + Secretary + Program Manager + Build Secretary + Security Monitor + Cheer + Doc + Maily).
 // No I/O here so it can be unit-tested without Supabase or Deno globals.
 
 export interface TaskRow {
@@ -153,6 +153,8 @@ export const ALLOWED_ACTION_TYPES = [
   "boss_verify_cheer_wins",
   "doc_metadata_scan",
   "boss_verify_doc_scan",
+  "maily_draft",
+  "boss_verify_maily_draft",
 ] as const;
 export type AllowedActionType = (typeof ALLOWED_ACTION_TYPES)[number];
 
@@ -1430,6 +1432,150 @@ export function verifyDocEvidence(
     parent_job_id: parentJobId,
     reported_total: rep.total_objects ?? null,
     fresh_total: fresh.total_objects,
+    mismatches,
+  };
+}
+
+
+// ---------------------------------------------------------------------------
+// Maily slice: maily_draft + boss_verify_maily_draft
+// DRAFT ONLY. Task-scoped like Tasky: only a task assigned to 'Maily'
+// (exact name in BotTeam.jsx / App.jsx assignee list) that passes the
+// owner-approval gate. Deterministic template draft (mirrors the app's
+// Maily draft builder: greeting, purpose, closing, Integrity Rising
+// sign-off) saved in job output, marked pending_owner_approval.
+// HARD LINE: Maily cannot send — there is no email connector, no send
+// action type, and no recipient anywhere in this worker, by design.
+// Evidence carries sent:false, enforced in the complete RPC. Task
+// status is not changed. Sending is a separate future decision needing
+// an approved connector + per-message exact recipient/text approval.
+// ---------------------------------------------------------------------------
+
+export interface MailyTaskRow {
+  id: string;
+  title: string;
+  notes: string | null;
+  expected_outcome: string | null;
+  assigned_to: string | null;
+  status: string;
+}
+
+export interface MailyEvidence {
+  action: "maily_draft";
+  task_id: string;
+  task_title: string;
+  draft_subject: string;
+  draft_body: string;
+  draft_status: "pending_owner_approval";
+  sent: false;
+  template_version: string;
+  created_at: string;
+}
+
+export const MAILY_TEMPLATE_VERSION = "maily-template-v1";
+
+export function mailyDraftIdempotencyKey(taskId: string): string {
+  return `maily-draft:${taskId}`;
+}
+
+// Deterministic template: same task fields in, same draft out, so Boss
+// can rebuild and compare exactly. Purpose comes from notes, then
+// expected_outcome, then the title. Lengths capped so evidence stays
+// well inside job-output limits.
+export function buildMailyDraft(task: MailyTaskRow, createdAt: string): MailyEvidence {
+  const title = String(task.title ?? "").trim().slice(0, 200) || "Integrity Rising";
+  const purpose = (String(task.notes ?? "").trim() ||
+    String(task.expected_outcome ?? "").trim() ||
+    title).slice(0, 2000);
+  const draftBody = [
+    "Hello there,",
+    "",
+    "I'm reaching out to introduce Integrity Rising, a community and " +
+      "learning platform focused on personal growth, accountability, " +
+      "leadership, and helping people move forward with purpose.",
+    "",
+    purpose,
+    "",
+    "If this sounds relevant, I'd be glad to share more information or " +
+      "learn about your work.",
+    "",
+    "Thank you,",
+    "Christina",
+    "Integrity Rising",
+    "United by Truth, Driven by Purpose",
+  ].join("\n");
+  return {
+    action: "maily_draft",
+    task_id: task.id,
+    task_title: title,
+    draft_subject: `A quick introduction to Integrity Rising — ${title}`.slice(0, 200),
+    draft_body: draftBody,
+    draft_status: "pending_owner_approval",
+    sent: false,
+    template_version: MAILY_TEMPLATE_VERSION,
+    created_at: createdAt,
+  };
+}
+
+export interface MailyVerificationResult {
+  action: "boss_verify_maily_draft";
+  verified: boolean;
+  verified_at: string;
+  parent_job_id: string;
+  task_id: string | null;
+  sent: boolean | null;
+  send_job_count: number;
+  mismatches: string[];
+}
+
+// Boss re-reads the task, rebuilds the template draft, and compares
+// canonically (key order is not a mismatch). Also verifies the draft is
+// still pending, sent:false, the task is still assigned to Maily, and
+// no send-type job exists for the task. Drift is honest, never stamped.
+export function verifyMailyEvidence(
+  parentJobId: string,
+  reported: unknown,
+  freshTask: MailyTaskRow | null,
+  sendJobCount: number,
+  verifiedAt: string,
+): MailyVerificationResult {
+  const mismatches: string[] = [];
+  const rep = (reported ?? {}) as Partial<MailyEvidence>;
+  if (rep.action !== "maily_draft") mismatches.push("evidence.action is not maily_draft");
+  if (!rep.task_id) mismatches.push("evidence.task_id missing");
+  if (!rep.draft_subject) mismatches.push("evidence.draft_subject missing");
+  if (!rep.draft_body) mismatches.push("evidence.draft_body missing");
+  if (rep.draft_status !== "pending_owner_approval") {
+    mismatches.push("evidence.draft_status must be pending_owner_approval");
+  }
+  if (rep.sent !== false) mismatches.push("evidence.sent must be false (Maily never sends)");
+  if (rep.template_version !== MAILY_TEMPLATE_VERSION) mismatches.push("template_version mismatch");
+  if (!rep.created_at) mismatches.push("evidence.created_at missing");
+  if (sendJobCount !== 0) {
+    mismatches.push(`${sendJobCount} send-type job(s) exist for this task (must be 0)`);
+  }
+  if (!freshTask) {
+    mismatches.push("task not found on fresh read");
+  } else {
+    if (rep.task_id && freshTask.id !== rep.task_id) mismatches.push("task_id does not match fresh task");
+    if (freshTask.assigned_to !== "Maily") {
+      mismatches.push(`assigned_to is ${freshTask.assigned_to ?? "null"}, not Maily`);
+    }
+    if (rep.created_at) {
+      const fresh = buildMailyDraft(freshTask, rep.created_at);
+      if (canonicalJson(rep) !== canonicalJson(fresh)) {
+        mismatches.push("draft does not match a fresh template build from the task");
+      }
+    }
+  }
+  return {
+    action: "boss_verify_maily_draft",
+    verified: mismatches.length === 0,
+    verified_at: verifiedAt,
+    parent_job_id: parentJobId,
+    task_id: rep.task_id ?? freshTask?.id ?? null,
+    sent: typeof rep.sent === "boolean" ? rep.sent : null,
+    send_job_count: sendJobCount,
     mismatches,
   };
 }
