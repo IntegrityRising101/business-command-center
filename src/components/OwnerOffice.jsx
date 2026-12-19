@@ -31,7 +31,7 @@ function buildSecretaryReport(tasks,type){
  };
 }
 
-export default function OwnerOffice({tasks=[],logs=[],onOpenTasks,onOpenBotTeam,onSaveReport}){
+export default function OwnerOffice({tasks=[],logs=[],onOpenTasks,onOpenCompletedTasks,onOpenBotTeam,onSaveReport}){
  const [reportType,setReportType]=useState('daily');
  const [selected,setSelected]=useState(null);
  const [notice,setNotice]=useState('');
@@ -39,6 +39,7 @@ export default function OwnerOffice({tasks=[],logs=[],onOpenTasks,onOpenBotTeam,
  const open=tasks.filter(t=>t.status!=='Done');
  const overdue=open.filter(t=>t.due_date&&t.due_date<todayKey());
  const approvals=open.filter(t=>t.approval_required);
+ const completedTasks=tasks.filter(t=>['done','completed'].includes(String(t.status||'').trim().toLowerCase())).sort((a,b)=>String(b.completed_at||'').localeCompare(String(a.completed_at||'')));
  const generate=async()=>{const report=buildSecretaryReport(tasks,reportType);setNotice('Saving report…');const saved=await onSaveReport(REPORT_PREFIX+JSON.stringify(report));if(saved===false){setNotice('Report could not be saved. Check the cloud sync message and try again.');return}setSelected(report);setNotice(reportType==='daily'?'Daily Secretary report saved to report history.':'Weekly Secretary report saved to report history.')};
  const report=selected||history[0]?.report;
  const showReport=r=>setSelected(r);
@@ -55,6 +56,12 @@ export default function OwnerOffice({tasks=[],logs=[],onOpenTasks,onOpenBotTeam,
    <div className="owner-office-attention"><div><strong>{approvals.length}</strong><span>open tasks flagged for owner approval</span></div><div><strong>{overdue.length}</strong><span>overdue open tasks</span></div><div><strong>{open.filter(t=>!t.assigned_to).length}</strong><span>open tasks without an assignee</span></div></div>
    {approvals.slice(0,5).map(t=><div className="owner-office-list-row" key={t.id}><span><b>{t.title}</b><small>{t.assigned_to||'No assignee'} · owner review required</small></span><button onClick={onOpenTasks}>Review</button></div>)}
    {!approvals.length&&<p className="muted">No open tasks are currently flagged for owner approval.</p>}
+  </section>
+  <section className="owner-office-panel owner-office-completed">
+   <div className="owner-office-heading"><div><p className="bot-kicker">COMPLETED WORK</p><h3>Completed tasks</h3></div><span className="owner-office-status">{completedTasks.length} total</span></div>
+   <p>Finished tasks stay in your task records and are shown here for owner review. Tasks without a completion date are clearly flagged for verification.</p>
+   {completedTasks.length?completedTasks.slice(0,10).map(t=><div className="owner-office-list-row" key={t.id}><span><b>{t.title}</b><small>{t.category||"General"} · {t.assigned_to||"No assignee"} · {t.completed_at?dateLabel(t.completed_at):"Needs completion-date verification"}</small></span><button onClick={onOpenTasks}>Open task board</button></div>):<p className="muted">No completed tasks are recorded yet. When a task is marked Done, it will appear here.</p>}
+   <button className="owner-office-secondary" onClick={onOpenCompletedTasks}>View all completed tasks →</button>
   </section>
   <section className="owner-office-panel"><div className="owner-office-heading"><div><p className="bot-kicker">VERIFIED ADMINISTRATIVE RECORD</p><h3>{report?report.type==='daily'?'Daily Secretary Report':'Weekly Secretary Report':'Secretary report preview'}</h3></div>{report&&<span className="owner-office-status">Generated {dateLabel(report.generated_at)}</span>}</div>
    {report?<><div className="owner-office-stats owner-office-report-stats"><article><small>Verified completions</small><strong>{report.totals.verified_completions}</strong></article><article><small>Needs verification</small><strong>{report.totals.unverified_done}</strong></article><article><small>In progress</small><strong>{report.totals.in_progress}</strong></article><article><small>Approvals</small><strong>{report.totals.owner_approvals}</strong></article></div>
