@@ -5,9 +5,10 @@ import BossBriefing from './components/BossBriefing';
 import MasterPlan from './components/MasterPlan';
 import OwnerOffice from './components/OwnerOffice';
 import DocumentCenter from './components/DocumentCenter';
+import {BOT_NAMES} from './lib/botRegistry';
 
 const areas=['Wellness App','Books','Academy','Website','Marketing','Merch','Operations'];
-const registeredBotNames=new Set(['Boss Bot','Tasky','Deadline Bot','Doc Bot','Scout','Brainy','Maily','Cheer Bot','Program Manager Bot','Build Secretary','Secretary Bot','Security & Policy Monitor']);
+const registeredBotNames=new Set(BOT_NAMES);
 const seed=[{id:'a',title:'Finish Wellness & Growth App launch list',category:'Wellness App',status:'In Progress',priority:'high'},{id:'b',title:'Organize Legacy Within publishing files',category:'Books',status:'Planned',priority:'high'},{id:'c',title:'Build Academy course catalog',category:'Academy',status:'Planned',priority:'medium'},{id:'d',title:'Refresh website pages and navigation',category:'Website',status:'Planned',priority:'medium'},{id:'e',title:'Plan weekly social content',category:'Marketing',status:'Planned',priority:'medium'},{id:'f',title:'Review merch designs and storefronts',category:'Merch',status:'Planned',priority:'low'}];
 const masterBacklog=[
 {id:'b1000000-0000-4000-8000-000000000001',title:'Verify Command Center dashboard and navigation on mobile',category:'Operations',status:'Planned',priority:'high',notes:'Check the Home, Tasks, Projects, Email, Daily Log, and Links sections on a phone.'},
