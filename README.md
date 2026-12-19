@@ -21,6 +21,8 @@ These are separate product identities; do not merge their codebases, databases, 
 
 **Detailed progress history:** [Project progress record](docs/PROJECT_PROGRESS.md).
 
+**Public launch security & policy checklist (both products):** [Open the shared owner checklist](docs/PUBLIC_LAUNCH_SECURITY_POLICY_CHECKLIST.md).
+
 ## What It Helps You Organize
 - **AI projects:** Track AI-assisted projects, tools, prompts, and where finished content will be used.
 - **Social media and website work:** Organize posts, campaigns, updates, and deadlines.
@@ -34,7 +36,7 @@ These are separate product identities; do not merge their codebases, databases, 
 - **Program Manager Bot:** Oversees development tasks, bug reports, testing, deployment checks, and change records.
 - **Tasky:** Tracks assignments, priorities, due dates, and completion.
 - **Deadline Bot:** Monitors upcoming and overdue work.
-- **Doc Bot:** Organizes business documents and records.
+- **Doc Bot:** Organizes business documents and records. The Document Center includes owner-controlled automatic filing suggestions based on filenames and file types, a Needs Review folder for uncertain matches, and explicit move controls. Doc Bot never deletes files.
 - **Scout:** Researches prospects, competitors, business gaps, and opportunities.
 - **Brainy:** Provides business analysis and source-grounded reporting.
 - **Maily:** Prepares outreach emails for owner review.
@@ -43,7 +45,7 @@ These are separate product identities; do not merge their codebases, databases, 
 ### Program Manager Bot permissions
 The owner has approved limited automatic repair authority for basic, low-risk fixes, such as clear spelling/text corrections, known broken links, minor display issues, and straightforward code fixes. Each repair must be logged and tested.
 
-Approval is required before major code changes, database or Supabase changes, authentication/security or permission changes, paid services or spending, external communications, and significant publishing or deployment actions. If a repair fails or risk is unclear, the bot must stop and notify the owner. These are planned permissions, not active features until implemented and tested.
+Approval is required before major code changes, database or Supabase changes, authentication/security or permission changes, paid services or spending, external communications, and significant publishing or deployment actions. If a repair fails or risk is unclear, the bot must stop and notify the owner. These permissions apply to implemented features; planned features remain inactive until built and tested.
 
 ### Company rules and bot permissions (Planned)
 Each business will have one **Master Company Rulebook** and may create separate department rulebooks for Marketing, Finance, Customer Service, HR, and custom departments. Owners can start with editable templates, write rules from scratch, or combine both approaches.
@@ -70,7 +72,7 @@ The application uses [Supabase](https://supabase.com/) for authentication and co
 ## Run locally
 1. Install [Node.js](https://nodejs.org/).
 2. Clone this repository and open its folder in a terminal.
-3. Install dependencies with npm install.
+3. Install dependencies with npm ci.
 4. Create a .env.local file with VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY.
 5. Run npm run dev and open the local URL printed by Vite.
 
@@ -90,3 +92,20 @@ Do not commit local environment files or private credentials.
 Maintained by **Integrity Rising**.
 
 **United by Truth, Driven by Purpose.**
+
+
+## Bot chat foundation
+Individual bot conversations, a shared Team Inbox, and owner-approved memory are being introduced in the current development branch. The Supabase migration and required setup, privacy notes, limitations, and verification checklist are documented in [Bot Chat, Team Inbox, and Owner-Approved Memory](docs/BOT_CHAT_TEAM_MEMORY.md). This MVP uses local rule-based starter replies; it is not yet connected to a generative AI provider or independent background agents.
+
+
+## Live GPT Chat
+Bot Team chat uses a secure Supabase Edge Function. See [docs/LIVE_GPT_CHAT.md](docs/LIVE_GPT_CHAT.md). Store the OpenAI API key only as a Supabase Function secret.
+
+
+## Social Media Manager Bot (Planned)
+The Social Media Manager Bot is planned for Facebook, Instagram, LinkedIn, TikTok, YouTube, and X. Its approved product direction includes a platform-specific content calendar, draft previews, owner approval queue, secure official-API connections, controlled scheduling/publishing, and weekly analytics.
+
+**Specification:** [Social Media Manager Bot — Integration & Approval Specification](docs/social-media/SOCIAL_MEDIA_MANAGER_BOT_SPEC.md)  
+**Implementation tracker:** [GitHub issue #40](https://github.com/IntegrityRising101/business-command-center/issues/40)
+
+All six platforms start Not Connected and publishing remains disabled until each integration is authorized and tested. Every post requires owner approval by default. The project follows the $0-first rule; paid API tiers, tools, subscriptions, and advertising require separate explicit approval. This is a planned feature, not a claim that social accounts are connected or posts are being published today.

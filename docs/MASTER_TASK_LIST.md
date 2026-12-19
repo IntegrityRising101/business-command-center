@@ -13,6 +13,22 @@ This is the central owner-facing task list for Integrity Rising. Keep completed 
 - Ask the owner before spending, paid activation, external communication, sharing files, security/permission changes, major data/schema changes, or significant publishing/deployment.
 - Program Manager Bot may only auto-fix clearly low-risk issues; it must log and test repairs, and stop if uncertain.
 
+## Free-first development policy — owner approved November 25, 2026
+
+- Keep Business Command Center development at **$0 whenever practical** until the business earns revenue.
+- Do not purchase API credits, subscriptions, paid integrations, upgrades, or services without the owner's explicit approval.
+- Prefer existing code, free/open-source tools, and transparent rule-based automation for core workflows.
+- Keep paid AI integration dormant/optional until the owner chooses to fund it. Do not make core task, document, deadline, or reporting workflows depend on paid AI.
+- Clearly label any feature that would incur a cost before enabling it; never imply that a free trial or free tier is guaranteed to remain free.
+- Protect the existing Wellness & Growth App setup; keep Business Command Center credentials and projects separate.
+
+### Free-first implementation priorities
+- [ ] Keep all nine bot workspaces useful with transparent rule-based reports and saved task data.
+- [ ] Improve task assignment, deadline tracking, document organization, and progress reporting without paid AI.
+- [ ] Verify bot reports and task actions persist after refresh.
+- [ ] Add clear status messaging when optional paid AI is unavailable, without blocking core app features.
+- [ ] Review all planned integrations for cost before implementation.
+
 ## Priority dashboard
 
 | Priority | Workstream | Current focus |
@@ -35,7 +51,7 @@ Live app: https://integrityrising101.github.io/business-command-center/
 - [ ] Test custom Project and Assigned To values in the task form and confirm they persist and appear in task filters.
 - [ ] Test completion celebrations and confirm dated achievements persist on the Wall of Accomplishments.
 - [ ] Test a PDF download; verify it saves with a readable filename.
-- [ ] Test folder creation, navigation, and uploads inside folders.
+- [ ] Test folder creation, navigation, and uploads inside folders.\n- [ ] Test Doc Bot auto-sorting for clear filenames and Needs Review routing for uncertain files.\n- [ ] Test owner-selected upload destinations and moving an existing file between folders.
 - [ ] Test PDF/image previews and supported audio/video playback, including mobile browsers.
 - [ ] Test file access with a second account; confirm users cannot access another account's files.
 - [ ] Verify authentication and RLS for tasks, documents, and other user records.
@@ -53,6 +69,7 @@ Live app: https://integrityrising101.github.io/business-command-center/
 - [x] Confirm the task appears on the Task Board and remains after a browser refresh.
 - [x] Mark the test task completed.
 - [ ] Verify Bot Team assigned, unassigned, and approval-flagged summary counts against the saved task data.
+- [ ] After the Boss Bot coordinator deployment, refresh the live board and reconcile the current assigned/unassigned counts against saved task records.
 - [x] Confirm the approval flag is a tracking indicator only and does not grant bot execution authority.
 
 ### P2 — Program Manager Bot (Todo)
@@ -68,7 +85,8 @@ Live app: https://integrityrising101.github.io/business-command-center/
 - [ ] Build Books & Publishing management for *Legacy Within* and *The Architecture Is Yours*, using verified Lulu specifications.
 
 ### P3 — AI Management Team and integrations (Todo)
-- [ ] Complete Boss Bot coordination, bot assignments, statuses, deadlines, and blocker reporting.
+- [x] Implement Boss Bot task recommendations, guarded individual assignment, and explicit bulk assignment controls (merged and deployed; live owner verification still required).
+- [ ] Verify Boss Bot assignment recommendations, protected-task holds, and save/refresh persistence in the live app.
 - [ ] Add daily/weekly progress and recognition reports.
 - [ ] Add source-backed prospect research with a review queue.
 - [ ] Add optional 14-day competitor/business-gap review with visible provider costs and usage limits.
@@ -242,7 +260,7 @@ This is a low-traffic baseline; percentages can swing sharply with a small numbe
 - [ ] Each workspace runs a rule-based test against saved task/activity data and can save a test report to Daily Log.
 - [ ] Maily can create and edit an email draft and copy it; no sending capability is enabled.
 - [ ] Scout prepares a research checklist only; live source research is not yet connected.
-- [ ] Doc Bot recommends a folder structure only; it does not move, share, rename, or delete files.
+- [ ] Verify Doc Bot's rule-based filename/type suggestions, owner-selected upload destination, and explicit move controls on the live app. Doc Bot must never delete or share files.
 - [ ] Program Manager Bot reports software-task risks only; it does not edit code, database settings, permissions, or deploy.
 - [x] Verify all nine workspaces on the live app; all nine returned their expected rule-based reports.
 - [ ] Confirm reports persist in Daily Log and test the Bot Team layout on mobile.
@@ -276,3 +294,76 @@ This is a low-traffic baseline; percentages can swing sharply with a small numbe
 - [x] Updated Home project areas and Projects view to use the saved dynamic category list, so owner-created categories appear consistently.
 - [x] Kept Status and Priority as controlled choices.
 - [x] PR #20 build/deployment completed successfully; owner live-tested Home → Project Areas and Projects view on November 24, 2026, and confirmed custom categories appear in both views.
+
+
+### November 24, 2026 — Live bot celebration and assignment tests
+- [x] Re-tested Cheer Bot: changing the existing test task from Done to In Progress and back to Done triggered a new celebration.
+- [x] Re-tested task assignment: assigned the test task to Tasky, saved, refreshed, and confirmed the assignment persisted.
+- [x] Both owner-confirmed live tests passed.
+- [ ] Verify weekly Boss Bot totals against Completed Tasks history.
+- [ ] Check the responsive Bot Team and task views on mobile.
+
+
+### November 24, 2026 — Weekly Boss Briefing totals verification
+- [x] Compared Boss Briefing weekly wins with Completed Tasks history; both showed 5.
+- [x] Owner confirmed all five task names matched across both views.
+- [x] Weekly summary/history consistency check passed.
+- [ ] Check responsive Bot Team and task views on mobile.
+
+
+### November 24, 2026 — Bot Team desktop layout check
+- [x] Owner confirmed on laptop that all Bot Team cards and information are visible with no overlap or cut-off.
+- [ ] Mobile-responsive check: **Pending — owner does not currently have mobile access**; this does not block continued desktop testing.
+
+
+### November 24, 2026 — Boss Bot owner briefing workspace test
+- [x] Ran the live Boss Bot workspace test; it returned an Owner Briefing.
+- [x] Reported: 34 open, 5 completed, 0 overdue, 2 owner-approval flags, 31 unassigned open tasks (39 related tasks).
+- [x] Surfaced the three high-priority tasks due December 1, 2026: public launch security/policy checklist; Wellness & Growth App launch checklist; publishing workspace for *The Architecture Is Yours*.
+- [x] Recommended reviewing the highest-priority item and confirming its next step.
+- Note: the workspace test output is verified; separate record-by-record validation of approval and assignment totals is not implied.
+
+
+### November 24–25, 2026 — Boss Bot assignment coordination
+- [x] Owner approved Boss Bot as the central task-assignment coordinator (Issue #27).
+- [x] Implemented task-by-task bot recommendations with a reason and owner-review flags in PR #28.
+- [x] Added individual Assign controls and an explicit bulk action for eligible routine work.
+- [x] Assignment writes update only `assigned_to`, preserve existing assignees, and skip tasks already assigned or completed.
+- [x] Sensitive work and tasks already flagged for owner approval remain held for the owner.
+- [x] GitHub build checks passed for PR #28.
+- [ ] Merge PR #28, deploy, and verify recommendation display plus save/refresh persistence in the live app.
+- Guardrail: Boss Bot coordinates assignments only; it does not execute assigned work or grant new permissions. No task records are changed until the owner uses an Assign control in the deployed app.
+- The previous 31 unassigned-task count is a reported baseline; it must be refreshed after deployment before making new count claims.
+- Mobile Bot Team layout remains pending until the owner has mobile access.
+\n\n### November 25, 2026 — Doc Bot filing assistant implementation\n- [x] Added Doc Bot upload sorting based on filename keywords and file type; uncertain matches route to **Needs Review**. This is a transparent rule-based MVP, not document-content AI.\n- [x] Added owner override options to keep uploads in the current folder or choose a specific standard folder.\n- [x] Added an explicit per-file **Move to folder** control for existing files.\n- [x] Documented privacy and safety boundaries: no content inspection, external AI transfer, automatic deletion, or automatic movement of existing files.\n- [x] Added the Doc Bot filing specification and live verification checklist.\n- [ ] Wait for GitHub Pages deployment, then test auto-sort, manual destination, and move behavior with sample files.\n
+
+### November 25–27, 2026 — Gemini-only bot chat integration
+
+- [x] Confirmed the app invokes the Supabase Edge Function named `gpt-chat`.
+- [x] Confirmed the repository's `gpt-chat` function already calls Google Gemini; it does not call OpenAI.
+- [x] Confirmed the previous `/functions/v1/super-api` log entries do not match the endpoint invoked by the current repository's BotChat component. The deployed endpoint still needs live verification.
+- [x] Updated the Edge Function to use Supabase's automatically injected `SUPABASE_URL` and default `SUPABASE_PUBLISHABLE_KEYS` rather than a hardcoded project URL.
+- [x] Added individual specialties for all nine current bots and Team Inbox.
+- [x] Added a clear Gemini free-tier quota message; no paid fallback is configured.
+- [x] Replaced the outdated OpenAI setup guide with Gemini-only deployment and security instructions.
+- [ ] Add `GEMINI_API_KEY` to the Business Command Center Supabase Function Secrets if it is not already present. Never put the value in GitHub or browser code.
+- [ ] Deploy `gpt-chat` to the Business Command Center Supabase project. GitHub Pages deployment does not deploy Edge Functions.
+- [ ] Verify live logs show `/functions/v1/gpt-chat`, not `/functions/v1/super-api`.
+- [ ] Test all nine specialist chats, Team Inbox, chat persistence, approved-memory handling, free-tier quota messaging, and cross-account isolation.
+- [ ] Keep rule-based bot workspace reports available when Gemini is unavailable.
+
+**Cost guardrail:** Gemini free-tier only. No OpenAI, no paid fallback, no purchase, and no billing changes. Supabase keys remain platform-injected; the Gemini key remains server-side in Supabase Function Secrets.
+
+
+### November 26, 2026 — Social Media Manager Bot approved plan
+- [x] Recorded the owner's selected platforms: Facebook, Instagram, LinkedIn, TikTok, YouTube, and X.
+- [x] Created the integration, security, content lifecycle, approval, and phased rollout specification at `docs/social-media/SOCIAL_MEDIA_MANAGER_BOT_SPEC.md`.
+- [x] Created GitHub issue #40 to track implementation: https://github.com/IntegrityRising101/business-command-center/issues/40.
+- [ ] Build the Social Media Manager Bot workspace, campaign library, content calendar, platform-specific previews, and copy/export workflow.
+- [ ] Build the owner approval queue, exact-version approval snapshots, audit history, and pause/cancel controls.
+- [ ] Verify official API access, current platform requirements, costs, and app-review needs before connecting accounts.
+- [ ] Implement secure server-side OAuth/token storage and per-platform connection status.
+- [ ] Implement and test approved publishing one platform at a time; do not enable publishing before authorization, owner approval, and test verification.
+- [ ] Add authorized analytics imports and weekly performance reporting.
+
+**Guardrails:** $0-first; no paid integrations or ads without explicit approval. All platforms begin Not Connected; publishing is disabled; every post requires owner approval. Sensitive DV/survivor, health, recovery, legal/financial, personal-data, crisis, and fundraising content requires fresh owner review. Replies and DMs remain drafts; no autonomous moderation, deletion, or commitments.

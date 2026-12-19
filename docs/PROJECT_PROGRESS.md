@@ -426,3 +426,79 @@ This record keeps the two related but separate products organized. The Business 
 - The correction changed reporting logic only; no task records, owners, due dates, statuses, database schema, or permissions were changed.
 - **Verified:** PR #17 merged and both corrected reports passed owner live testing.
 - **Remaining follow-up:** verify Daily Log report persistence and check Bot Team layout on mobile.
+
+
+### November 24, 2026 — Cheer Bot repeat celebration and Tasky assignment verification
+- [x] Owner re-tested the existing `test -completion history` task by changing it from Done to In Progress and then back to Done; owner confirmed Cheer Bot displayed a new completion celebration.
+- [x] Owner assigned the same task to Tasky, saved it, refreshed the live Business Command Center, reopened the task, and confirmed Tasky remained assigned.
+- [x] Both live checks passed: a fresh completion event triggered Cheer Bot, and the bot assignment persisted after refresh.
+- [x] Reused the existing temporary test task; no additional test task was created.
+- [x] Verify weekly Boss Bot totals versus Completed Tasks history (completed November 24, 2026).
+- [ ] Test the mobile layout when mobile access is available.
+
+
+### November 24, 2026 — Weekly Boss Briefing totals verified
+- [x] Owner confirmed Boss Briefing reports 5 weekly wins.
+- [x] Owner confirmed Completed Tasks reports 5 completed tasks.
+- [x] Owner confirmed all five task names match between Boss Briefing and Completed Tasks history.
+- [x] Weekly wins-to-history count and name comparison passed in the live app.
+- [ ] Check responsive Bot Team and task views on mobile.
+
+
+### November 24, 2026 — Bot Team desktop layout check
+- [x] Owner opened the live Bot Team view on a laptop and confirmed all bot cards and their information were visible, with no overlap or cut-off.
+- [ ] Mobile-responsive Bot Team check remains **Pending — owner does not currently have mobile access**. Continue desktop verification; mobile access is not a blocker for other work.
+
+
+### November 24, 2026 — Boss Bot owner briefing workspace test
+- [x] Owner ran the Boss Bot workspace test on the live Business Command Center; it completed and returned an Owner Briefing.
+- [x] Reported counts: 34 open tasks, 5 completed, 0 overdue, 2 owner-approval flags, and 31 unassigned open tasks (39 related tasks total).
+- [x] Boss Bot surfaced the three highest-priority tasks: Prepare public launch security and policy checklist; Complete Wellness and Growth App launch checklist; Create the publishing workspace for *The Architecture Is Yours* (each high priority, due December 1, 2026).
+- [x] Recommended owner action: review the highest-priority item and confirm its next step.
+- This verifies the workspace test returned a briefing. The owner-approval flags and assignment totals are reported values; separate record-by-record audit remains a possible follow-up.
+
+
+### November 24, 2026 — Boss Bot assignment-coordinator request
+- [x] Owner approved the proposed direction: make Boss Bot the central task-assignment coordinator.
+- [x] Created GitHub issue #27 to track implementation: https://github.com/IntegrityRising101/business-command-center/issues/27.
+- Proposed behavior: recommend best-fit bot/team assignees; assign routine low-risk tasks only within owner-approved rules; explain recommendations; preserve existing manual assignments; and route ambiguous, high-impact, or owner-approval work to the owner.
+- Guardrails: no bypassing approval for security/permissions, data/schema changes, spending, external communications, or significant publishing/deployment.
+- Status: **Planned, not implemented or tested yet.** Boss Bot currently reports assignment counts; automatic assignment has not been verified.
+
+
+## November 25, 2026 — Boss Bot assignment coordinator implementation
+
+- Owner-approved coordinator feature implemented in PR #28: https://github.com/IntegrityRising101/business-command-center/pull/28.
+- Boss Bot now recommends a best-fit helper for each open, unassigned task and explains the recommendation.
+- The owner can assign a task individually or apply all eligible routine recommendations with an explicit bulk action.
+- Tasks already marked as requiring owner approval, plus sensitive/high-impact work involving security, privacy, permissions, authentication, database/schema, finance/spending, external communications, publishing, or deployment, are held for owner review.
+- Assignment updates change only the `assigned_to` field, preserve existing manual assignments, and do not change status, due dates, or grant task-execution permissions.
+- GitHub build checks passed; PR #28 was merged to `main` as commit `ca6f2450a175fd9dc5d0f882bee9eafe867bf956`.
+- GitHub Pages deployment run `45530546227` completed successfully.
+- Live owner verification of recommendations, protected-task holds, and assignment save/refresh persistence remains pending.
+- No task records were changed by the code update; assignments change only when the owner selects Assign in the deployed app. The previous 31-unassigned count remains a historical briefing result until refreshed after deployment.
+
+
+## November 24, 2026 — Boss Bot coordinator deployment and December 1 launch focus
+
+- [x] Merged PR #28 into `main` (merge commit `ca6f2450a175fd9dc5d0f882bee9eafe867bf956`).
+- [x] GitHub Pages deployment completed successfully (run `45530546227`).
+- [ ] Owner live test: open Boss Bot, inspect the recommendation list, verify owner-review holds, assign one suitable routine task, refresh, and confirm the assignee persists.
+- [ ] Re-run the Boss Briefing after deployment to refresh open/completed/overdue/approval/unassigned counts; do not treat the prior 31 unassigned figure as current.
+- December 1 top priorities from the last verified Boss Briefing: public launch security/policy checklist; Wellness & Growth App launch checklist; publishing workspace for *The Architecture Is Yours*.
+- Launch discipline: finish and verify P1 safety, privacy, authentication, RLS, account-isolation, and core workflows before public launch. Project Haven must not be described or released as secure/anonymous/high-risk-ready until its safety review and real-device tests pass.
+
+
+## November 25, 2026 — Bot team milestones and Owner Office direction
+
+- [x] Owner confirmed the Bot Team already has an on-screen pop-up/entry point. Record this as an existing capability; do not create duplicate pop-up work.
+- [x] Confirmed Boss Bot already has an Owner Briefing workspace and previously completed owner testing.
+- [x] Confirmed Cheer Bot's repeat completion celebration was owner-tested on November 24.
+- [x] Confirmed weekly Boss Briefing totals and task names matched Completed Tasks history in owner testing on November 24.
+- [x] Added the bot growth-level framework to GitHub issue #35, with evidence-based milestones and no automatic permission increases.
+- [x] Added the chat/team inbox/approved memory foundation to draft PR #36; GitHub build checks passed. The feature is not merged or deployed, and Supabase setup plus privacy/mobile verification remain outstanding.
+- [x] Created GitHub issue #37 for the Owner Office tab and Secretary Bot reporting role.
+- Owner Office direction: a private owner-only space for Boss Bot strategic briefings, Secretary Bot verified completion reports, approvals, alerts, and report history.
+- Secretary Bot direction: warm, professional, customizable female-presenting administrative assistant; reports only verified completions with task/assignee/date/evidence and flags incomplete records.
+- Boss Bot remains the team manager; Secretary Bot handles administrative reporting. Their reports must remain clearly labeled and must not duplicate or overwrite each other.
+- **Not yet implemented:** Owner Office tab, Secretary Bot, automated daily/weekly Secretary reports, and report history. Tracked in issue #37.
