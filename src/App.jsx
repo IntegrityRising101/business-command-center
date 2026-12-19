@@ -5,6 +5,7 @@ import BossBriefing from './components/BossBriefing';
 import MasterPlan from './components/MasterPlan';
 import OwnerOffice from './components/OwnerOffice';
 import DocumentCenter from './components/DocumentCenter';
+import {BOT_NAMES} from './lib/botRegistry';
 
 const areas=['Wellness App','Books','Academy','Website','Marketing','Merch','Operations'];
 const registeredBotNames=new Set(['Boss Bot','Tasky','Deadline Bot','Doc Bot','Scout','Brainy','Maily','Cheer Bot','Program Manager Bot','Build Secretary','Secretary Bot','Security & Policy Monitor']);
