@@ -13,6 +13,9 @@ import {
   isCheerWin,
   pmScanIdempotencyKey,
   secretaryReportIdempotencyKey,
+  scoutScanIdempotencyKey,
+  isScoutAssignee,
+  hasSourceUrl,
   securityScanIdempotencyKey,
   summarizeBrainy,
   summarizeBuildRecords,
@@ -21,6 +24,7 @@ import {
   summarizeDeadlines,
   summarizeProgramManager,
   summarizeSecretary,
+  summarizeScout,
   summarizeSecurity,
   taskyTaskIdempotencyKey,
   verifyBrainyEvidence,
@@ -31,6 +35,7 @@ import {
   verifyDeadlineEvidence,
   verifyPmEvidence,
   verifySecretaryEvidence,
+  verifyScoutEvidence,
   verifySecurityEvidence,
   verifyTaskyEvidence,
   type BotJobRow,
@@ -592,5 +597,84 @@ Deno.test("maily allowlist and idempotency key", () => {
   assertEquals(isAllowedActionType("publish_post"), false, "no publish action");
   const key = mailyDraftIdempotencyKey("11111111-1111-4111-8111-111111111111");
   assertEquals(key, "maily-draft:11111111-1111-4111-8111-111111111111", "key");
+  if (key.length < 8 || key.length > 160) throw new Error(`key length ${key.length} outside 8-160`);
+});
+
+
+const scoutTasks: TaskRow[] = [
+  { id: "s1", title: "Research grants", status: "Planned", priority: "high",
+    due_date: "2026-12-10", assigned_to: "Scout Bot", category: "Growth",
+    created_at: "2026-11-01T00:00:00Z", notes: "no source yet", expected_outcome: null },
+  { id: "s2", title: "Partner prospects", status: "In Progress", priority: "medium",
+    due_date: null, assigned_to: "Brainy, Scout, Doc", category: "Growth",
+    created_at: "2026-11-05T00:00:00Z", notes: "see https://example.org/list", expected_outcome: null },
+  { id: "s3", title: "Old research", status: "Done", priority: "low",
+    due_date: "2026-12-01", assigned_to: "scout", category: null,
+    created_at: "2026-10-01T00:00:00Z", notes: null, expected_outcome: "www.example.com" },
+  { id: "s4", title: "Blocked research", status: "Blocked", priority: "medium",
+    due_date: "2027-01-15", assigned_to: "Scout Bot, Boss Bot", category: null,
+    created_at: "2026-12-01T00:00:00Z", notes: null, expected_outcome: null },
+  { id: "x1", title: "Not research", status: "Planned", priority: "high",
+    due_date: "2026-12-10", assigned_to: "Scoutmaster", category: "Growth",
+    created_at: "2026-11-01T00:00:00Z", notes: null, expected_outcome: null },
+  { id: "x2", title: "Also not", status: "Planned", priority: "high",
+    due_date: null, assigned_to: "Tasky", category: "Growth",
+    created_at: "2026-11-01T00:00:00Z", notes: null, expected_outcome: null },
+];
+
+Deno.test("summarizeScout identifies Scout/Scout Bot tokens, counts queue honestly", () => {
+  assertEquals(isScoutAssignee("Scout Bot"), true, "live Scout Bot");
+  assertEquals(isScoutAssignee("Brainy, Scout, Doc"), true, "multi Scout");
+  assertEquals(isScoutAssignee("scout bot."), true, "case/period");
+  assertEquals(isScoutAssignee("Scoutmaster"), false, "no substring match");
+  assertEquals(isScoutAssignee(null), false, "null");
+  assertEquals(hasSourceUrl(scoutTasks[1]), true, "url in notes");
+  assertEquals(hasSourceUrl(scoutTasks[0]), false, "no url");
+  const ev = summarizeScout(scoutTasks, "2026-12-18", "t");
+  assertEquals(ev.research_total, 4, "total");
+  assertEquals(ev.research_open, 3, "open");
+  assertEquals(ev.research_done, 1, "done");
+  assertEquals(ev.blocked_count, 1, "blocked");
+  assertEquals(ev.overdue_count, 1, "overdue open only");
+  assertEquals(ev.undated_count, 1, "undated");
+  assertEquals(ev.missing_evidence_count, 2, "open lacking URL");
+  assertEquals(ev.with_source_count, 1, "open with URL");
+  assertEquals(ev.multi_assignee_count, 2, "multi");
+  assertEquals(ev.by_status, { Blocked: 1, Done: 1, "In Progress": 1, Planned: 1 }, "by status");
+  assertEquals(ev.open_by_category, { "(uncategorized)": 1, Growth: 2 }, "by category");
+  assertEquals(ev.oldest_research.map((t) => t.id), ["s1", "s2", "s4"], "oldest open first");
+  assertEquals(ev.web_accessed, false, "no web");
+  assertEquals(ev.findings_count, 0, "no findings");
+  assertEquals(summarizeScout([], "2026-12-18", "t").research_open, 0, "empty");
+});
+
+Deno.test("verifyScoutEvidence ignores JSON key order, fails on drift or web/findings", () => {
+  const ev = summarizeScout(scoutTasks, "2026-12-18", "t");
+  const reported = {
+    ...Object.fromEntries(Object.entries(ev).reverse()),
+    by_status: Object.fromEntries(Object.entries(ev.by_status).reverse()),
+    open_by_category: Object.fromEntries(Object.entries(ev.open_by_category).reverse()),
+    oldest_research: ev.oldest_research.map((x) => Object.fromEntries(Object.entries(x).reverse())),
+  };
+  const v = verifyScoutEvidence("job-1", reported, ev, "t");
+  assertEquals(v.verified, true, "key order is not a mismatch");
+  assertEquals(v.mismatches, [], "no mismatches");
+  const changed = summarizeScout(scoutTasks.slice(1), "2026-12-18", "t");
+  assertEquals(verifyScoutEvidence("job-1", ev, changed, "t").verified, false, "drift");
+  assertEquals(verifyScoutEvidence("job-1", { ...ev, web_accessed: true }, ev, "t").verified,
+    false, "web access rejected");
+  assertEquals(verifyScoutEvidence("job-1", { ...ev, findings_count: 3 }, ev, "t").verified,
+    false, "invented findings rejected");
+  assertEquals(verifyScoutEvidence("job-1", null, ev, "t").verified, false, "missing");
+});
+
+Deno.test("scout allowlist and idempotency key", () => {
+  assertEquals(isAllowedActionType("scout_research_queue_scan"), true, "scout allowed");
+  assertEquals(isAllowedActionType("boss_verify_scout_scan"), true, "boss scout allowed");
+  assertEquals(isAllowedActionType("scout_web_research"), false, "no web research action");
+  assertEquals(isAllowedActionType("scout_publish_findings"), false, "no publish action");
+  assertEquals(isAllowedActionType("fetch_url"), false, "no fetch action");
+  const key = scoutScanIdempotencyKey("11111111-1111-4111-8111-111111111111", "2026-12-18");
+  assertEquals(key, "scout-scan:11111111-1111-4111-8111-111111111111:2026-12-18", "key");
   if (key.length < 8 || key.length > 160) throw new Error(`key length ${key.length} outside 8-160`);
 });

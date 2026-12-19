@@ -10,7 +10,8 @@
 // doc_metadata_scan (storage metadata only; never reads contents or
 // moves/renames/deletes), and Maily maily_draft (deterministic template
 // draft in job output, pending owner approval; NEVER sends — no email
-// connector or send action exists), each
+// connector or send action exists), and Scout scout_research_queue_scan
+// (honest research queue report; NO web access, no findings), each
 // with Boss verification. No publish/send/spend/deploy/security-change
 // action types exist in this worker.
 //
@@ -28,6 +29,7 @@
 //   POST { "action": "enqueue_cheer_verify", "user_id": "<owner uuid>", "scan_date": "YYYY-MM-DD"? }
 //   POST { "action": "enqueue_maily_draft", "user_id": "<owner uuid>", "task_id": "<task uuid>" }
 //   POST { "action": "enqueue_doc_scan", "user_id": "<owner uuid>", "scan_date": "YYYY-MM-DD"? }
+//   POST { "action": "enqueue_scout_scan", "user_id": "<owner uuid>", "scan_date": "YYYY-MM-DD"? }
 //   POST { "action": "run_queue", "batch": 5? }
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 import {
@@ -42,6 +44,7 @@ import {
   summarizeDeadlines,
   summarizeProgramManager,
   summarizeSecretary,
+  summarizeScout,
   summarizeSecurity,
   verifyBrainyEvidence,
   verifyBuildEvidence,
@@ -51,6 +54,7 @@ import {
   verifyDeadlineEvidence,
   verifyPmEvidence,
   verifySecretaryEvidence,
+  verifyScoutEvidence,
   verifySecurityEvidence,
   verifyTaskyEvidence,
   type BotJobRow,
@@ -258,6 +262,23 @@ Deno.serve(async (req) => {
     const { data, error } = await admin.rpc("enqueue_maily_draft", {
       p_user_id: userId,
       p_task_id: taskId,
+      p_requested_by: "Boss Bot",
+    });
+    if (error) return json({ error: String(error.message || "Enqueue failed.") }, 400);
+    return json({ enqueued: data });
+  }
+
+  if (body?.action === "enqueue_scout_scan") {
+    const userId = body?.user_id;
+    if (typeof userId !== "string" || !/^[0-9a-f-]{36}$/i.test(userId)) {
+      return json({ error: "Invalid owner identifier." }, 400);
+    }
+    const scanDate = typeof body?.scan_date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.scan_date)
+      ? body.scan_date
+      : null;
+    const { data, error } = await admin.rpc("enqueue_scout_scan", {
+      p_user_id: userId,
+      p_scan_date: scanDate,
       p_requested_by: "Boss Bot",
     });
     if (error) return json({ error: String(error.message || "Enqueue failed.") }, 400);
@@ -680,6 +701,42 @@ Deno.serve(async (req) => {
           output = verification;
           resultText = verification.verified
             ? "Boss verification passed: Maily draft matches the task template, is pending owner approval, and nothing was sent."
+            : `Boss verification found mismatches: ${verification.mismatches.join("; ")}`;
+        }
+      } else if (job.action_type === "scout_research_queue_scan" || job.action_type === "boss_verify_scout_scan") {
+        const scanDate = typeof job.input_payload?.scan_date === "string"
+          ? job.input_payload.scan_date
+          : today;
+        // Queue report ONLY: reads tasks, identifies Scout research by
+        // assignee token. No web/fetch/search call exists in this branch.
+        const { data: tasks, error: taskError } = await admin
+          .from("tasks")
+          .select("id,title,status,priority,due_date,assigned_to,category,created_at,notes,expected_outcome")
+          .eq("user_id", job.user_id)
+          .limit(1000);
+        if (taskError) throw new Error(String(taskError.message || "Scout queue scan failed."));
+        const fresh = summarizeScout((tasks ?? []) as TaskRow[], scanDate, now.toISOString());
+        if (job.action_type === "scout_research_queue_scan") {
+          output = fresh;
+          resultText =
+            `Scout research queue scan complete: ${fresh.research_open} open research task(s) ` +
+            `(${fresh.research_total} total, ${fresh.research_done} Done), ` +
+            `${fresh.missing_evidence_count} lacking a source URL, ${fresh.overdue_count} overdue, ` +
+            `${fresh.blocked_count} blocked. Queue report only; no web access, no findings invented.`;
+        } else {
+          const parentId = job.parent_job_id ?? job.input_payload?.parent_job_id;
+          if (typeof parentId !== "string") throw new Error("Verification job has no parent job.");
+          const { data: parent, error: parentError } = await admin
+            .from("bot_jobs")
+            .select("id,output_payload,status")
+            .eq("id", parentId)
+            .eq("user_id", job.user_id)
+            .single();
+          if (parentError || !parent) throw new Error("Parent scout_research_queue_scan job not found.");
+          const verification = verifyScoutEvidence(parentId, parent.output_payload, fresh, now.toISOString());
+          output = verification;
+          resultText = verification.verified
+            ? "Boss verification passed: Scout queue counts and lists match a fresh scan."
             : `Boss verification found mismatches: ${verification.mismatches.join("; ")}`;
         }
       } else if (job.action_type === "tasky_execute_task") {
