@@ -244,9 +244,35 @@ Deno.test("verifySecretaryEvidence passes on match incl. reordered keys/titles, 
   };
   assertEquals(verifySecretaryEvidence("job-1", reported, ev, "t").verified, true, "reordered");
   const changed = summarizeSecretary(secretaryTasks.slice(2), secretaryJobs, "2026-12-18", "t");
-  assertEquals(verifySecretaryEvidence("job-1", ev, changed, "t").verified, false, "drift");
+  assertEquals(verifySecretaryEvidence("job-1", ev, changed, "t").verified, false, "task drift still fails");
   assertEquals(verifySecretaryEvidence("job-1", null, ev, "t").verified, false, "missing");
   assertEquals(verifySecretaryEvidence("job-1", { action: "brainy_analysis_scan" }, ev, "t").verified, false, "wrong action");
+});
+
+Deno.test("verifySecretaryEvidence: bot-job counts moving up is timing, dropping fails", () => {
+  const ev = summarizeSecretary(secretaryTasks, secretaryJobs, "2026-12-18", "t");
+  // Dec. 20 shape: completed 7 -> 20, verified 0 -> 6 while bots ran together.
+  const later = {
+    ...ev,
+    counts: { ...ev.counts, bot_jobs_completed: ev.counts.bot_jobs_completed + 13,
+      bot_jobs_verified: ev.counts.bot_jobs_verified + 6 },
+  };
+  const v = verifySecretaryEvidence("job-1", ev, later, "t");
+  assertEquals(v.verified, true, "counts moving up passes");
+  assertEquals(v.mismatches, [], "no mismatches");
+  assertEquals(v.timing_notes.length, 2, "both moves noted");
+  const dropped = {
+    ...ev,
+    counts: { ...ev.counts, bot_jobs_completed: ev.counts.bot_jobs_completed - 1 },
+  };
+  assertEquals(verifySecretaryEvidence("job-1", ev, dropped, "t").verified, false,
+    "completed count dropping still fails");
+  const failedMoved = {
+    ...ev,
+    counts: { ...ev.counts, bot_jobs_failed: ev.counts.bot_jobs_failed + 1 },
+  };
+  assertEquals(verifySecretaryEvidence("job-1", ev, failedMoved, "t").verified, false,
+    "failed count is not timing");
 });
 
 Deno.test("secretary idempotency key is stable per owner per day and within live limits", () => {
@@ -383,7 +409,8 @@ Deno.test("summarizeSecurity flags rogue active type, legacy separate, pending, 
 });
 
 Deno.test("verifySecurityEvidence ignores JSON key order, fails on drift", () => {
-  const ev = summarizeSecurity(securityTasks, securityJobs, "2026-12-18", "t", false);
+  const cleanJobs = securityJobs.filter((j) => j.id !== "a");
+  const ev = summarizeSecurity(securityTasks, cleanJobs, "2026-12-18", "t", false);
   const reported = {
     ...ev,
     jobs_by_status: Object.fromEntries(Object.entries(ev.jobs_by_status).reverse()),
@@ -392,9 +419,43 @@ Deno.test("verifySecurityEvidence ignores JSON key order, fails on drift", () =>
   const v = verifySecurityEvidence("job-1", reported, ev, "t");
   assertEquals(v.verified, true, "key order is not a mismatch");
   assertEquals(v.mismatches, [], "no mismatches");
-  const changed = summarizeSecurity(securityTasks, securityJobs.slice(1), "2026-12-18", "t", false);
-  assertEquals(verifySecurityEvidence("job-1", ev, changed, "t").verified, false, "drift");
+  const changed = summarizeSecurity(securityTasks, cleanJobs.slice(1), "2026-12-18", "t", false);
+  assertEquals(verifySecurityEvidence("job-1", ev, changed, "t").verified, false,
+    "jobs_scanned dropping still fails");
   assertEquals(verifySecurityEvidence("job-1", null, ev, "t").verified, false, "missing");
+});
+
+Deno.test("verifySecurityEvidence: counts moving up is timing, rogue job still fails", () => {
+  const cleanJobs = securityJobs.filter((j) => j.id !== "a");
+  const ev = summarizeSecurity(securityTasks, cleanJobs, "2026-12-18", "t", false);
+  // Dec. 20 shape: more jobs scanned/completed, fewer queued, by verify time.
+  const laterJobs: BotJobRow[] = [
+    ...cleanJobs.map((j) => j.id === "c"
+      ? { ...j, status: "completed", approval_status: "approved", completed_at: "2026-12-18T01:00:00Z" }
+      : j),
+    { id: "g", title: "Scout", status: "completed", action_type: "scout_web_research",
+      approval_status: "approved", created_at: "2026-12-18T00:30:00Z",
+      completed_at: "2026-12-18T01:05:00Z", verified_at: "2026-12-18T01:06:00Z" },
+  ];
+  const later = summarizeSecurity(securityTasks, laterJobs, "2026-12-18", "t", false);
+  const v = verifySecurityEvidence("job-1", ev, later, "t");
+  assertEquals(v.verified, true, "volatile counts moving is timing");
+  assertEquals(v.mismatches, [], "no mismatches");
+  if (v.timing_notes.length === 0) throw new Error("expected timing notes");
+  // A rogue active job appearing by verify time is a real failure.
+  const rogue = summarizeSecurity(securityTasks, securityJobs, "2026-12-18", "t", false);
+  assertEquals(verifySecurityEvidence("job-1", ev, rogue, "t").verified, false,
+    "fresh non-allowlisted job fails");
+  assertEquals(verifySecurityEvidence("job-1", rogue, rogue, "t").verified, false,
+    "reported non-allowlisted job fails");
+  // Emergency Stop flipping still fails.
+  const stopped = summarizeSecurity(securityTasks, cleanJobs, "2026-12-18", "t", true);
+  assertEquals(verifySecurityEvidence("job-1", ev, stopped, "t").verified, false,
+    "emergency stop change fails");
+  // Internally inconsistent reported evidence still fails.
+  const inconsistent = { ...ev, jobs_scanned: ev.jobs_scanned + 5 };
+  assertEquals(verifySecurityEvidence("job-1", inconsistent, ev, "t").verified, false,
+    "status counts must sum to jobs_scanned");
 });
 
 Deno.test("security allowlist and idempotency key", () => {
@@ -671,7 +732,8 @@ Deno.test("verifyScoutEvidence ignores JSON key order, fails on drift or web/fin
 Deno.test("scout allowlist and idempotency key", () => {
   assertEquals(isAllowedActionType("scout_research_queue_scan"), true, "scout allowed");
   assertEquals(isAllowedActionType("boss_verify_scout_scan"), true, "boss scout allowed");
-  assertEquals(isAllowedActionType("scout_web_research"), false, "no web research action");
+  assertEquals(isAllowedActionType("scout_web_research"), true, "web research allowed since Scout research slice");
+  assertEquals(isAllowedActionType("boss_verify_scout_research"), true, "boss scout research allowed");
   assertEquals(isAllowedActionType("scout_publish_findings"), false, "no publish action");
   assertEquals(isAllowedActionType("fetch_url"), false, "no fetch action");
   const key = scoutScanIdempotencyKey("11111111-1111-4111-8111-111111111111", "2026-12-18");
