@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import BotTeam from '../components/BotTeam'
 
-const mocks = vi.hoisted(() => ({ inserts: [], updates: [], invoke: vi.fn() }))
+const mocks = vi.hoisted(() => ({ inserts: [], updates: [], jobs: [], invoke: vi.fn() }))
 
 vi.mock('../lib/supabase', () => {
   const makeQuery = () => {
@@ -11,7 +11,7 @@ vi.mock('../lib/supabase', () => {
       select: vi.fn(() => query),
       eq: vi.fn(() => query),
       order: vi.fn(() => query),
-      limit: vi.fn(() => Promise.resolve({ data: [], error: null })),
+      limit: vi.fn(() => Promise.resolve({ data: mocks.jobs, error: null })),
       insert: vi.fn((row) => { mocks.inserts.push(row); return query }),
       update: vi.fn((row) => { mocks.updates.push(row); return query }),
       single: vi.fn(() => Promise.resolve({ data: { id: 'saved-job-1', bot_name: 'Maily', title: 'Maily — saved email draft', status: 'completed', result: 'draft', created_at: new Date().toISOString() }, error: null })),
@@ -49,6 +49,7 @@ describe('BotTeam workspaces', () => {
   beforeEach(() => {
     mocks.inserts.length = 0
     mocks.updates.length = 0
+    mocks.jobs = []
     mocks.invoke.mockReset()
     mocks.invoke.mockResolvedValue({ data: { control: { is_stopped: false } }, error: null })
   })
@@ -149,4 +150,11 @@ describe('BotTeam workspaces', () => {
     expect(container.querySelector('.bot-run-report pre').textContent).toContain(reportHeading)
   })
 
+
+  it('shows Boss verification mismatch alert', async () => {
+    mocks.jobs = [{ id:'j1', bot_name:'Boss Bot', title:'Boss verify', status:'completed', job_kind:'action', action_type:'boss_verify_deadline_scan', output_payload:{verified:false,mismatches:['overdue: evidence 3, recount 4']}, created_at:new Date().toISOString(), updated_at:new Date().toISOString(), completed_at:new Date().toISOString() }]
+    render(<BotTeam tasks={sampleTasks} logs={[]} userId="owner-1" />)
+    await waitFor(() => expect(screen.getByText(/Boss verification did not pass/i)).toBeInTheDocument())
+    expect(screen.getByText(/overdue: evidence 3, recount 4/i)).toBeInTheDocument()
+  })
 })
