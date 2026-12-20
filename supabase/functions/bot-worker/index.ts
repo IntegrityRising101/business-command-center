@@ -30,6 +30,7 @@
 //   POST { "action": "enqueue_maily_draft", "user_id": "<owner uuid>", "task_id": "<task uuid>" }
 //   POST { "action": "enqueue_doc_scan", "user_id": "<owner uuid>", "scan_date": "YYYY-MM-DD"? }
 //   POST { "action": "enqueue_scout_scan", "user_id": "<owner uuid>", "scan_date": "YYYY-MM-DD"? }
+//   POST { "action": "enqueue_scout_research", "user_id": "<owner uuid>", "task_id": "<task uuid>" }
 //   POST { "action": "run_queue", "batch": 5? }
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 import {
@@ -64,6 +65,15 @@ import {
   type MailyTaskRow,
   type WinRow,
 } from "./handler.ts";
+import {
+  buildScoutQueries,
+  buildScoutResearchEvidence,
+  isScoutResearchAssignee,
+  normalizeTavilyResults,
+  scoutApprovalGateOk,
+  SCOUT_RESEARCH_CAPS,
+  verifyScoutResearchEvidence,
+} from "./scoutResearch.ts";
 
 const WORKER_ID = "integrity-bot-worker";
 const MAX_BATCH = 5;
@@ -279,6 +289,26 @@ Deno.serve(async (req) => {
     const { data, error } = await admin.rpc("enqueue_scout_scan", {
       p_user_id: userId,
       p_scan_date: scanDate,
+      p_requested_by: "Boss Bot",
+    });
+    if (error) return json({ error: String(error.message || "Enqueue failed.") }, 400);
+    return json({ enqueued: data });
+  }
+
+
+  if (body?.action === "enqueue_scout_research") {
+    const userId = body?.user_id;
+    const taskId = body?.task_id;
+    const uuid = /^[0-9a-f-]{36}$/i;
+    if (typeof userId !== "string" || !uuid.test(userId) ||
+        typeof taskId !== "string" || !uuid.test(taskId)) {
+      return json({ error: "Invalid owner or task identifier." }, 400);
+    }
+    // Owner-approved enqueue; RPC validates Scout assignment, approval
+    // gate, Emergency Stop, and daily/monthly caps before queueing.
+    const { data, error } = await admin.rpc("enqueue_scout_research", {
+      p_user_id: userId,
+      p_task_id: taskId,
       p_requested_by: "Boss Bot",
     });
     if (error) return json({ error: String(error.message || "Enqueue failed.") }, 400);
@@ -737,6 +767,92 @@ Deno.serve(async (req) => {
           output = verification;
           resultText = verification.verified
             ? "Boss verification passed: Scout queue counts and lists match a fresh scan."
+            : `Boss verification found mismatches: ${verification.mismatches.join("; ")}`;
+        }
+      } else if (job.action_type === "scout_web_research" || job.action_type === "boss_verify_scout_research") {
+        // Real research: Tavily basic search only, owner-approved task,
+        // caps enforced at enqueue and re-checked here via usage RPC.
+        // Findings are cited snippets in job evidence; nothing published.
+        const readScoutTask = async (taskId: string): Promise<any> => {
+          const { data, error } = await admin.rpc("scout_research_task_check", {
+            p_user_id: job.user_id, p_task_id: taskId,
+          });
+          if (error || !data) throw new Error(String(error?.message || "Scout task check failed."));
+          return data;
+        };
+        if (job.action_type === "scout_web_research") {
+          const taskId = job.input_payload?.task_id ?? job.task_id;
+          if (typeof taskId !== "string") throw new Error("Scout research job has no task_id.");
+          const task = await readScoutTask(taskId);
+          if (!isScoutResearchAssignee(task.assigned_to)) {
+            throw new Error(`Task is assigned to ${task.assigned_to ?? "nobody"}, not Scout.`);
+          }
+          if (!scoutApprovalGateOk(task, job.user_id)) {
+            throw new Error("Task requires owner approval before Scout can research it.");
+          }
+          const { data: usage, error: usageError } = await admin.rpc("scout_research_usage", {
+            p_user_id: job.user_id,
+          });
+          if (usageError) throw new Error(String(usageError.message || "Scout usage check failed."));
+          if ((usage?.credits_this_month ?? 0) + SCOUT_RESEARCH_CAPS.max_searches_per_task >
+              SCOUT_RESEARCH_CAPS.max_credits_per_month) {
+            throw new Error("Scout monthly credit cap reached; stopping, not spending.");
+          }
+          const tavilyKey = Deno.env.get("TAVILY_API_KEY");
+          if (!tavilyKey) throw new Error("TAVILY_API_KEY secret is not set in Edge Function secrets.");
+          const queries = buildScoutQueries(task);
+          const perQuery: ReturnType<typeof normalizeTavilyResults>[] = [];
+          for (const query of queries) {
+            const res = await fetch("https://api.tavily.com/search", {
+              method: "POST",
+              headers: {
+                "Authorization": `Bearer ${tavilyKey}`,
+                "Content-Type": "application/json",
+              },
+              body: JSON.stringify({
+                query,
+                search_depth: SCOUT_RESEARCH_CAPS.search_depth,
+                max_results: SCOUT_RESEARCH_CAPS.max_results_per_search,
+                include_answer: false,
+                include_raw_content: false,
+              }),
+            });
+            if (!res.ok) {
+              // Never echo the key or provider body; status only.
+              throw new Error(`Tavily search failed with status ${res.status}; Scout stopped.`);
+            }
+            perQuery.push(normalizeTavilyResults(await res.json(), query, now.toISOString()));
+          }
+          const evidence = buildScoutResearchEvidence(task, queries, perQuery, now.toISOString());
+          if (evidence.findings_count === 0) {
+            throw new Error("Tavily returned no cited findings; nothing stored as a finding.");
+          }
+          output = evidence;
+          resultText =
+            `Scout research complete for "${evidence.task_title}": ${evidence.findings_count} cited finding(s) ` +
+            `(${evidence.reputable_count} reputable, ${evidence.flagged_count} flagged for review), ` +
+            `${evidence.searches_used} basic search(es), ${evidence.credits_used} credit(s). Nothing published.`;
+        } else {
+          const parentId = job.parent_job_id ?? job.input_payload?.parent_job_id;
+          if (typeof parentId !== "string") throw new Error("Verification job has no parent job.");
+          const { data: parent, error: parentError } = await admin
+            .from("bot_jobs")
+            .select("id,output_payload,status,task_id")
+            .eq("id", parentId)
+            .eq("user_id", job.user_id)
+            .single();
+          if (parentError || !parent) throw new Error("Parent scout_web_research job not found.");
+          const taskId = (parent.output_payload as any)?.task_id ?? parent.task_id ??
+            job.input_payload?.task_id;
+          let freshTask: any = null;
+          if (typeof taskId === "string") {
+            try { freshTask = await readScoutTask(taskId); } catch { freshTask = null; }
+          }
+          const verification = verifyScoutResearchEvidence(
+            parentId, parent.output_payload, freshTask, job.user_id, now.toISOString());
+          output = verification;
+          resultText = verification.verified
+            ? "Boss verification passed: Scout findings are cited, caps respected, approval gate passes, nothing published."
             : `Boss verification found mismatches: ${verification.mismatches.join("; ")}`;
         }
       } else if (job.action_type === "tasky_execute_task") {

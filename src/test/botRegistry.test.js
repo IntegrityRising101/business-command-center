@@ -20,14 +20,14 @@ describe('canonical bot registry', () => {
     expect(BOT_REGISTRY.every((bot) => bot.name.trim() && bot.role.trim() && bot.limits.trim())).toBe(true);
   });
 
-  it('covers exactly the 22 allowlisted worker action types, once each', () => {
-    expect(REGISTERED_ACTION_TYPES).toHaveLength(22);
-    expect(new Set(REGISTERED_ACTION_TYPES).size).toBe(22);
-    // 11 specialist actions + 11 Boss verify actions
-    expect(REGISTERED_ACTION_TYPES.filter((a) => a.startsWith('boss_verify_'))).toHaveLength(11);
-    expect(getBot('Boss Bot').actionTypes).toHaveLength(11);
+  it('covers exactly the 24 allowlisted worker action types, once each', () => {
+    expect(REGISTERED_ACTION_TYPES).toHaveLength(24);
+    expect(new Set(REGISTERED_ACTION_TYPES).size).toBe(24);
+    // 12 specialist actions + 12 Boss verify actions (Scout has queue scan + web research)
+    expect(REGISTERED_ACTION_TYPES.filter((a) => a.startsWith('boss_verify_'))).toHaveLength(12);
+    expect(getBot('Boss Bot').actionTypes).toHaveLength(12);
     for (const bot of BOT_REGISTRY.slice(1)) {
-      expect(bot.actionTypes).toHaveLength(1);
+      expect(bot.actionTypes).toHaveLength(bot.name === 'Scout' ? 2 : 1);
     }
   });
 
@@ -36,7 +36,9 @@ describe('canonical bot registry', () => {
     expect(getBot('Maily').limits).toMatch(/cannot send/i);
     expect(getBot('Cheer Bot').limits).toMatch(/never posts/i);
     expect(getBot('Doc Bot').limits).toMatch(/metadata only/i);
-    expect(getBot('Scout').limits).toMatch(/no web access/i);
+    expect(getBot('Scout').limits).toMatch(/owner-approved Tavily/i);
+    expect(getBot('Scout').limits).toMatch(/800 credits/i);
+    expect(getBot('Scout').limits).toMatch(/nothing published/i);
   });
 
   it('recognizes registered names and rejects unknown names', () => {
