@@ -3,7 +3,7 @@
 // non-executing).
 //
 // Reality as of 2026-12-18: all eleven specialist bots execute through the
-// bot_worker Edge Function (allowlist of 22 action types in
+// bot_worker Edge Function (allowlist of 24 action types in
 // supabase/functions/bot-worker/handler.ts) and Boss Bot verifies each
 // result (verified_by='Boss Bot') before it counts as proven.
 //
@@ -29,6 +29,7 @@ export const BOT_REGISTRY = [
       'boss_verify_doc_scan',
       'boss_verify_maily_draft',
       'boss_verify_scout_scan',
+      'boss_verify_scout_research',
     ],
     limits: 'Verifies evidence by fresh re-read; stamps verified_by only on exact match. Does not bypass owner approval.',
   },
@@ -117,8 +118,8 @@ export const BOT_REGISTRY = [
     role: 'Opportunity researcher',
     mode: 'read_only_scan',
     canExecute: true,
-    actionTypes: ['scout_research_queue_scan'],
-    limits: 'Research queue report only; no web access, no invented findings.',
+    actionTypes: ['scout_research_queue_scan', 'scout_web_research'],
+    limits: 'Queue report, plus owner-approved Tavily research only: max 3 basic searches/task, 2 tasks/day, 800 credits/month, cited snippets stored, off-list domains flagged, nothing published.',
   },
 ];
 
@@ -130,7 +131,7 @@ export const getBot = (name) => BOT_REGISTRY.find((bot) => bot.name === name) ??
 
 // Every allowlisted worker action type, exactly once. Must stay in sync
 // with ALLOWED_ACTION_TYPES in supabase/functions/bot-worker/handler.ts
-// (22 types: 11 specialist actions + 11 Boss verify actions).
+// (24 types: 12 specialist actions + 12 Boss verify actions).
 export const REGISTERED_ACTION_TYPES = BOT_REGISTRY.flatMap((bot) => bot.actionTypes);
 
 // Fail-closed Emergency Stop gate (kept from PR #167): execution is

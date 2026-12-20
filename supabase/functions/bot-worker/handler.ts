@@ -158,6 +158,8 @@ export const ALLOWED_ACTION_TYPES = [
   "boss_verify_maily_draft",
   "scout_research_queue_scan",
   "boss_verify_scout_scan",
+  "scout_web_research",
+  "boss_verify_scout_research",
 ] as const;
 export type AllowedActionType = (typeof ALLOWED_ACTION_TYPES)[number];
 
