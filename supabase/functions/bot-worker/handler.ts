@@ -563,10 +563,14 @@ export interface SecretaryVerificationResult {
   reported_counts: SecretaryEvidence["counts"] | null;
   fresh_counts: SecretaryEvidence["counts"];
   mismatches: string[];
+  timing_notes: string[];
 }
 
-// Boss recounts the same windows; counts and title lists must match
+// Boss recounts the same windows. Task counts and title lists must match
 // canonically (key order and title order never cause false mismatches).
+// Bot-job completed/verified counts are volatile while the daily bots run
+// together: an increase since the report is timing, not a mismatch. A
+// decrease can never be timing, so it still fails.
 export function verifySecretaryEvidence(
   parentJobId: string,
   reported: unknown,
@@ -574,6 +578,7 @@ export function verifySecretaryEvidence(
   verifiedAt: string,
 ): SecretaryVerificationResult {
   const mismatches: string[] = [];
+  const timingNotes: string[] = [];
   const rep = (reported ?? {}) as Partial<SecretaryEvidence>;
   if (rep.action !== "secretary_daily_report") mismatches.push("evidence.action is not secretary_daily_report");
   if (!rep.scanned_at) mismatches.push("evidence.scanned_at missing");
@@ -582,10 +587,19 @@ export function verifySecretaryEvidence(
   }
   if (!rep.counts) mismatches.push("evidence.counts missing");
   const reportedCounts = rep.counts ?? null;
-  if (reportedCounts && canonicalJson(reportedCounts) !== canonicalJson(fresh.counts)) {
+  if (reportedCounts) {
+    const volatileUp = new Set(["bot_jobs_completed", "bot_jobs_verified"]);
     (Object.keys(fresh.counts) as Array<keyof SecretaryEvidence["counts"]>).forEach((k) => {
-      if (reportedCounts[k] !== fresh.counts[k]) {
-        mismatches.push(`counts.${k}: reported ${reportedCounts[k]}, fresh ${fresh.counts[k]}`);
+      const reportedValue = reportedCounts[k];
+      const freshValue = fresh.counts[k];
+      if (typeof reportedValue !== "number" || reportedValue === freshValue) {
+        if (reportedValue !== freshValue) {
+          mismatches.push(`counts.${k}: reported ${reportedValue ?? "null"}, fresh ${freshValue}`);
+        }
+      } else if (volatileUp.has(k) && freshValue > reportedValue) {
+        timingNotes.push(`counts.${k} moved since report: reported ${reportedValue}, fresh ${freshValue}`);
+      } else {
+        mismatches.push(`counts.${k}: reported ${reportedValue}, fresh ${freshValue}`);
       }
     });
   }
@@ -604,6 +618,7 @@ export function verifySecretaryEvidence(
     reported_counts: reportedCounts,
     fresh_counts: fresh.counts,
     mismatches,
+    timing_notes: timingNotes,
   };
 }
 
@@ -1055,10 +1070,16 @@ export interface SecurityVerificationResult {
   reported_non_allowlisted: number | null;
   fresh_non_allowlisted: number;
   mismatches: string[];
+  timing_notes: string[];
 }
 
-// Boss recounts board + job log; canonical compare so jobs_by_* key order
-// (jsonb) never causes false mismatches.
+// Boss recounts board + job log. Strict where it matters: any ACTIVE
+// non-allowlisted job in the fresh scan fails, and Emergency Stop changing
+// fails. Volatile job-log counts (jobs_scanned, by status/action type,
+// awaiting/unverified/legacy) move while the daily bots finish jobs
+// together, so they are timing notes -- provided the reported evidence is
+// internally consistent and no headline count dropped (jobs disappearing
+// or completed jobs un-completing is never timing).
 export function verifySecurityEvidence(
   parentJobId: string,
   reported: unknown,
@@ -1066,32 +1087,65 @@ export function verifySecurityEvidence(
   verifiedAt: string,
 ): SecurityVerificationResult {
   const mismatches: string[] = [];
+  const timingNotes: string[] = [];
   const rep = (reported ?? {}) as Partial<SecurityEvidence>;
   if (rep.action !== "security_board_scan") mismatches.push("evidence.action is not security_board_scan");
   if (!rep.scanned_at) mismatches.push("evidence.scanned_at missing");
   if (rep.scan_date !== fresh.scan_date) {
     mismatches.push(`scan_date: reported ${rep.scan_date ?? "null"}, fresh ${fresh.scan_date}`);
   }
-  const countFields = [
-    "security_tasks_open", "security_tasks_overdue", "jobs_scanned",
-    "non_allowlisted_count", "legacy_non_allowlisted_count",
-    "awaiting_approval_count", "unverified_old_count",
-  ] as const;
-  for (const f of countFields) {
+  for (const f of ["security_tasks_open", "security_tasks_overdue"] as const) {
     if (rep[f] !== fresh[f]) mismatches.push(`${f}: reported ${rep[f] ?? "null"}, fresh ${fresh[f]}`);
   }
   if ((rep.emergency_stop_on ?? null) !== fresh.emergency_stop_on) {
     mismatches.push(
       `emergency_stop_on: reported ${rep.emergency_stop_on ?? "unknown"}, fresh ${fresh.emergency_stop_on ?? "unknown"}`);
   }
-  for (const f of ["jobs_by_status", "jobs_by_action_type"] as const) {
-    if (canonicalJson(rep[f] ?? null) !== canonicalJson(fresh[f])) {
-      mismatches.push(`${f}: reported ${canonicalJson(rep[f] ?? null)}, fresh ${canonicalJson(fresh[f])}`);
+  // Real risk, fresh or reported: an active job outside the allowlist.
+  if (fresh.non_allowlisted_count > 0) {
+    mismatches.push(
+      `non_allowlisted_count: fresh scan found ${fresh.non_allowlisted_count} active non-allowlisted job(s), must be 0`);
+  }
+  if ((rep.non_allowlisted_count ?? 0) > 0) {
+    mismatches.push(
+      `non_allowlisted_count: reported scan found ${rep.non_allowlisted_count} active non-allowlisted job(s), must be 0`);
+  }
+  // Reported evidence must be internally consistent.
+  const sum = (rec: Record<string, number> | undefined) =>
+    rec ? Object.values(rec).reduce((a, b) => a + (typeof b === "number" ? b : NaN), 0) : NaN;
+  if (typeof rep.jobs_scanned !== "number") {
+    mismatches.push("jobs_scanned missing");
+  } else {
+    if (sum(rep.jobs_by_status) !== rep.jobs_scanned) {
+      mismatches.push(
+        `jobs_by_status sums to ${sum(rep.jobs_by_status)}, not jobs_scanned ${rep.jobs_scanned}`);
+    }
+    if (sum(rep.jobs_by_action_type) !== rep.jobs_scanned) {
+      mismatches.push(
+        `jobs_by_action_type sums to ${sum(rep.jobs_by_action_type)}, not jobs_scanned ${rep.jobs_scanned}`);
+    }
+    if (fresh.jobs_scanned < rep.jobs_scanned) {
+      mismatches.push(`jobs_scanned dropped: reported ${rep.jobs_scanned}, fresh ${fresh.jobs_scanned}`);
+    } else if (fresh.jobs_scanned > rep.jobs_scanned) {
+      timingNotes.push(`jobs_scanned moved since scan: reported ${rep.jobs_scanned}, fresh ${fresh.jobs_scanned}`);
     }
   }
-  for (const f of ["non_allowlisted_jobs", "awaiting_approval_jobs", "unverified_old_jobs"] as const) {
-    if (canonicalJson(rep[f] ?? null) !== canonicalJson(fresh[f])) {
-      mismatches.push(`${f} do not match a fresh scan`);
+  const reportedCompleted = rep.jobs_by_status?.completed;
+  const freshCompleted = fresh.jobs_by_status.completed ?? 0;
+  if (typeof reportedCompleted === "number") {
+    if (freshCompleted < reportedCompleted) {
+      mismatches.push(
+        `jobs_by_status.completed dropped: reported ${reportedCompleted}, fresh ${freshCompleted}`);
+    } else if (freshCompleted > reportedCompleted) {
+      timingNotes.push(
+        `jobs_by_status.completed moved since scan: reported ${reportedCompleted}, fresh ${freshCompleted}`);
+    }
+  }
+  for (const f of ["legacy_non_allowlisted_count", "awaiting_approval_count", "unverified_old_count"] as const) {
+    if (typeof rep[f] !== "number") {
+      mismatches.push(`${f} missing`);
+    } else if (rep[f] !== fresh[f]) {
+      timingNotes.push(`${f} moved since scan: reported ${rep[f]}, fresh ${fresh[f]}`);
     }
   }
   return {
@@ -1102,6 +1156,7 @@ export function verifySecurityEvidence(
     reported_non_allowlisted: rep.non_allowlisted_count ?? null,
     fresh_non_allowlisted: fresh.non_allowlisted_count,
     mismatches,
+    timing_notes: timingNotes,
   };
 }
 
