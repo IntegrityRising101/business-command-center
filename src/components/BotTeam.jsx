@@ -1,4 +1,5 @@
 import BotChat from './BotChat';
+import BotFailureAlerts from './BotFailureAlerts';
 import {supabase} from '../lib/supabase';
 import {useEffect,useState} from 'react';
 import {BOT_NAMES,isExecutionAllowed} from '../lib/botRegistry';
@@ -291,7 +292,8 @@ export default function BotTeam({tasks=[],logs=[],userId,onOpenTasks,onAddLog,on
 
  return <div className="bot-team">
   <section className="bot-welcome"><div className="bot-crown">👑</div><div><p className="bot-kicker">YOUR FRIENDLY AI MANAGEMENT TEAM</p><h2>Meet the Bot Squad!</h2><p>Run a test in each workspace and see what your helpers can do with saved business data.</p></div><div className="boss-message"><strong>Boss Bot says:</strong><br/>“Let's turn the plan into progress—one verified step at a time!”</div></section>
-  <section className="bot-execution-stop" style={{border:'2px solid #b08b43',borderRadius:14,padding:16,margin:'16px 0',background:'#f8f6ef',color:'#183b3b'}}>
+  <BotFailureAlerts userId={userId} executionStopped={executionStopped}/>
+      <section className="bot-execution-stop" style={{border:'2px solid #b08b43',borderRadius:14,padding:16,margin:'16px 0',background:'#f8f6ef',color:'#183b3b'}}>
    <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:12,flexWrap:'wrap'}}>
     <div><p className="bot-kicker" style={{margin:'0 0 4px'}}>OWNER CONTROL</p><h3 style={{margin:'0 0 4px'}}>🛑 Bot Execution Emergency Stop</h3><p style={{margin:0}}>{!executionControlReady?'Checking the server control…':executionStopped?'STOPPED — new bot jobs and task assignments are blocked.':'RUNNING — approved bot actions may proceed through their safeguards.'}</p></div>
     <button type="button" className="gold" disabled={!executionControlReady||executionStopBusy||!userId} onClick={changeExecutionStop} style={{minWidth:150}}>{executionStopBusy?'Saving…':executionStopped?'Resume Bot Execution':'STOP ALL BOT EXECUTION'}</button>
