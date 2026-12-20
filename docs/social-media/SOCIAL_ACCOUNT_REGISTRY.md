@@ -32,3 +32,11 @@ account type (page/profile/organization/channel/group).
   owner approval of exact SQL, in split steps.
 - The engagement calculator can later read registered accounts to label
   metrics by company/platform; it needs no credentials either.
+
+## Owner rules (Christina, Dec 20, 2026)
+- The Social Media Bot ensures/oversees all registered accounts, posting,
+  weekly schedules, and whatever comes up across them.
+- Everything is approved by the owner before it is posted. No exceptions,
+  no blanket approval.
+- The bot cannot write emails. It may read email and report to the owner.
+  (Email drafting/sending stays with Maily's separate approval flow.)

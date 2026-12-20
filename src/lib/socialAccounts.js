@@ -59,3 +59,13 @@ export function canBotPublish(account) {
     && account.publishing_enabled === true
     && account.draft_only === false;
 }
+
+export const SOCIAL_BOT_RULES = Object.freeze({
+  overseesAllAccounts: true,        // all registered accounts
+  overseesPosting: true,            // posting pipeline
+  overseesWeeklySchedules: true,    // weekly schedules
+  handlesWhateverComesUp: true,     // issues across accounts, reported to owner
+  ownerApprovalBeforePosting: true, // everything approved before posted
+  canWriteEmail: false,             // cannot write emails
+  canReadEmailAndReport: true,      // may read email and report to owner
+});
