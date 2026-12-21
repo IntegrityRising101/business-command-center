@@ -1,5 +1,6 @@
 import {useMemo,useState} from 'react';
 import BossBriefing from './BossBriefing';
+import TaskEditProposals from './TaskEditProposals';
 
 const REPORT_PREFIX='OWNER_OFFICE_REPORT::';
 const todayKey=()=>new Date().toISOString().slice(0,10);
@@ -52,6 +53,7 @@ export default function OwnerOffice({tasks=[],logs=[],onOpenTasks,onOpenComplete
    <article className="owner-office-panel owner-office-secretary"><div className="owner-office-heading"><div><p className="bot-kicker">ADMINISTRATIVE REPORTING</p><h3>🗂️ Secretary Bot</h3></div><span className="owner-office-status">Free · task-record based</span></div><p>Secretary Bot reports only what is recorded in your saved task data. Missing dates are flagged for verification—not counted as confirmed wins.</p><div className="owner-office-actions"><select aria-label="Report period" value={reportType} onChange={e=>setReportType(e.target.value)}><option value="daily">Daily report</option><option value="weekly">Last 7 days report</option></select><button className="gold" onClick={generate}>Generate report</button></div>{notice&&<p className="owner-office-notice" role="status">{notice}</p>}</article>
    <article className="owner-office-panel"><div className="owner-office-heading"><div><p className="bot-kicker">TEAM LEADERSHIP</p><h3>👑 Boss Bot</h3></div><button onClick={onOpenBotTeam}>Open bot team →</button></div><p>Boss Bot remains responsible for priorities, workload, blockers, and team recommendations.</p><button className="owner-office-secondary" onClick={()=>onOpenTasks()}>Review task board →</button></article>
   </section>
+  <TaskEditProposals tasks={tasks}/>
   <section className="owner-office-panel"><div className="owner-office-heading"><div><p className="bot-kicker">OWNER ATTENTION</p><h3>Decisions and follow-ups</h3></div><button onClick={onOpenTasks}>Open tasks →</button></div>
    <div className="owner-office-attention"><div><strong>{approvals.length}</strong><span>open tasks flagged for owner approval</span></div><div><strong>{overdue.length}</strong><span>overdue open tasks</span></div><div><strong>{open.filter(t=>!t.assigned_to).length}</strong><span>open tasks without an assignee</span></div></div>
    {approvals.slice(0,5).map(t=><div className="owner-office-list-row" key={t.id}><span><b>{t.title}</b><small>{t.assigned_to||'No assignee'} · owner review required</small></span><button onClick={onOpenTasks}>Review</button></div>)}

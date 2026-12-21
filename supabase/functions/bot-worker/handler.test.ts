@@ -38,6 +38,10 @@ import {
   verifyScoutEvidence,
   verifySecurityEvidence,
   verifyTaskyEvidence,
+  validateTaskEditValue,
+  buildTaskEditEvidence,
+  verifyTaskEditEvidence,
+  type TaskEditProposal,
   type BotJobRow,
   type TaskCheck,
   type TaskRow,
@@ -739,4 +743,41 @@ Deno.test("scout allowlist and idempotency key", () => {
   const key = scoutScanIdempotencyKey("11111111-1111-4111-8111-111111111111", "2026-12-18");
   assertEquals(key, "scout-scan:11111111-1111-4111-8111-111111111111:2026-12-18", "key");
   if (key.length < 8 || key.length > 160) throw new Error(`key length ${key.length} outside 8-160`);
+});
+
+Deno.test("task edit validation: only status/assigned_to/due_date, never clear", () => {
+  assertEquals(validateTaskEditValue("status", "In Progress"), "In Progress", "status ok");
+  assertEquals(validateTaskEditValue("status", "Doing"), null, "bad status");
+  assertEquals(validateTaskEditValue("due_date", "2026-12-31"), "2026-12-31", "date ok");
+  assertEquals(validateTaskEditValue("due_date", "2026-02-30"), null, "impossible date");
+  assertEquals(validateTaskEditValue("assigned_to", " Tasky "), "Tasky", "assignee trimmed");
+  assertEquals(validateTaskEditValue("assigned_to", "  "), null, "never clear assignee");
+  assertEquals(validateTaskEditValue("title", "New"), null, "title not editable");
+  assertEquals(validateTaskEditValue("delete", "yes"), null, "no delete field");
+  assertEquals(isAllowedActionType("task_edit_apply"), true, "apply allowed");
+  assertEquals(isAllowedActionType("boss_verify_task_edit"), true, "boss verify allowed");
+  assertEquals(isAllowedActionType("task_delete"), false, "no delete action");
+});
+
+const taskEditProposal: TaskEditProposal = {
+  id: "p1", task_id: "t1", task_title: "Undated task", proposed_by_bot: "Deadline Bot",
+  field_name: "due_date", current_value: null, proposed_value: "2026-12-31",
+  reason: "Task has no due date", status: "applied",
+  decided_by: "owner-1", decided_at: "2026-12-20T00:00:00Z",
+  applied_at: "2026-12-20T00:01:00Z",
+  task_status: "Planned", task_assigned_to: null, task_due_date: "2026-12-31",
+};
+
+Deno.test("verifyTaskEditEvidence passes only on applied approved exact value", () => {
+  const ev = buildTaskEditEvidence(taskEditProposal, "2026-12-20T00:01:00Z");
+  assertEquals(ev.deleted, false, "never deleted");
+  assertEquals(verifyTaskEditEvidence("job-1", ev, taskEditProposal, "t").verified, true, "exact");
+  assertEquals(verifyTaskEditEvidence("job-1", ev,
+    { ...taskEditProposal, status: "pending", decided_by: null, decided_at: null }, "t").verified,
+    false, "unapproved fails");
+  assertEquals(verifyTaskEditEvidence("job-1", ev,
+    { ...taskEditProposal, task_due_date: "2027-01-01" }, "t").verified, false, "drift fails");
+  assertEquals(verifyTaskEditEvidence("job-1", { ...ev, deleted: true }, taskEditProposal, "t").verified,
+    false, "delete claim fails");
+  assertEquals(verifyTaskEditEvidence("job-1", ev, null, "t").verified, false, "missing fails");
 });

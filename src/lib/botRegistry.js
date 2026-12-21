@@ -3,7 +3,7 @@
 // non-executing).
 //
 // Reality as of 2026-12-18: all eleven specialist bots execute through the
-// bot_worker Edge Function (allowlist of 24 action types in
+// bot_worker Edge Function (allowlist of 26 action types in
 // supabase/functions/bot-worker/handler.ts) and Boss Bot verifies each
 // result (verified_by='Boss Bot') before it counts as proven.
 //
@@ -30,6 +30,7 @@ export const BOT_REGISTRY = [
       'boss_verify_maily_draft',
       'boss_verify_scout_scan',
       'boss_verify_scout_research',
+      'boss_verify_task_edit',
     ],
     limits: 'Verifies evidence by fresh re-read; stamps verified_by only on exact match. Does not bypass owner approval.',
   },
@@ -38,8 +39,8 @@ export const BOT_REGISTRY = [
     role: 'Task executor',
     mode: 'executing',
     canExecute: true,
-    actionTypes: ['tasky_execute_task'],
-    limits: 'Only tasks assigned to exactly "Tasky" passing the owner-approval gate; status moves Planned→In Progress/Blocked/Done by step state.',
+    actionTypes: ['tasky_execute_task', 'task_edit_apply'],
+    limits: 'Only tasks assigned to exactly "Tasky" passing the owner-approval gate; status moves by step state. Applies a task edit ONLY after Christina approves that exact proposal; never deletes or clears a field.',
   },
   {
     name: 'Deadline Bot',
@@ -131,7 +132,7 @@ export const getBot = (name) => BOT_REGISTRY.find((bot) => bot.name === name) ??
 
 // Every allowlisted worker action type, exactly once. Must stay in sync
 // with ALLOWED_ACTION_TYPES in supabase/functions/bot-worker/handler.ts
-// (24 types: 12 specialist actions + 12 Boss verify actions).
+// (26 types: 13 specialist actions + 13 Boss verify actions).
 export const REGISTERED_ACTION_TYPES = BOT_REGISTRY.flatMap((bot) => bot.actionTypes);
 
 // Fail-closed Emergency Stop gate (kept from PR #167): execution is
