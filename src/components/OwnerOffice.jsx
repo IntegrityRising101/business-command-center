@@ -64,13 +64,13 @@ export default function OwnerOffice({tasks=[],logs=[],documents=[],onEditTask,on
   <section className="owner-office-panel owner-office-completed">
    <div className="owner-office-heading"><div><p className="bot-kicker">COMPLETED WORK</p><h3>Completed tasks</h3></div><span className="owner-office-status">{completedTasks.length} total</span></div>
    <p>Finished tasks stay in your task records and are shown here for owner review. Tasks without a completion date are clearly flagged for verification.</p>
-   {completedTasks.length?completedTasks.slice(0,10).map(t=><div className="owner-office-list-row" key={t.id}><span><b>{t.title}</b><small>{t.category||"General"} · {t.assigned_to||"No assignee"} · {t.completed_at?dateLabel(t.completed_at):"Needs completion-date verification"}</small></span><button onClick={onOpenTasks}>Open task board</button></div>):<p className="muted">No completed tasks are recorded yet. When a task is marked Done, it will appear here.</p>}
+   {completedTasks.length?completedTasks.slice(0,10).map(t=><div className="owner-office-list-row" key={t.id}><span><b>{t.title}</b><small>{t.category||"General"} · {t.assigned_to||"No assignee"} · {t.completed_at?dateLabel(t.completed_at):"Needs completion-date verification"}</small></span><button onClick={()=>onEditTask?.(t)}>Edit task</button></div>):<p className="muted">No completed tasks are recorded yet. When a task is marked Done, it will appear here.</p>}
    <button className="owner-office-secondary" onClick={onOpenCompletedTasks}>View all completed tasks →</button>
   </section>
   <section className="owner-office-panel owner-office-documents">
    <div className="owner-office-heading"><div><p className="bot-kicker">PRIVATE FILE REVIEW</p><h3>📁 Documents awaiting your review</h3></div><span className="owner-office-status">{documents.filter(file=>!!file.id).length} files</span></div>
    <p>Recent files from your private document library are listed here for review. Opening the Documents area lets you preview or download a file. Nothing is published, sent, or moved automatically.</p>
-   {documents.filter(file=>!!file.id).slice(0,8).map(file=><div className="owner-office-list-row" key={(file._folderPath||'')+'/'+file.name}>
+   {documents.filter(file=>!!file.id).sort((a,b)=>String(b.created_at||'').localeCompare(String(a.created_at||''))).slice(0,8).map(file=><div className="owner-office-list-row" key={(file._folderPath||'')+'/'+file.name}>
     <span><b>{file.name.replace(/^[0-9a-f-]{36}-/,'')}</b><small>{file._folderPath||'Main Documents'} · {file.metadata?.mimetype||'Private file'}</small></span>
     <button onClick={()=>onOpenDocuments?.(file._folderPath||'')}>Review file</button>
    </div>)}
