@@ -33,7 +33,7 @@ function buildSecretaryReport(tasks,type){
  };
 }
 
-export default function OwnerOffice({tasks=[],logs=[],onOpenTasks,onOpenCompletedTasks,onOpenBotTeam,onSaveReport}){
+export default function OwnerOffice({tasks=[],logs=[],documents=[],onEditTask,onOpenDocuments,onOpenTasks,onOpenCompletedTasks,onOpenBotTeam,onSaveReport}){
  const [reportType,setReportType]=useState('daily');
  const [selected,setSelected]=useState(null);
  const [notice,setNotice]=useState('');
@@ -66,6 +66,16 @@ export default function OwnerOffice({tasks=[],logs=[],onOpenTasks,onOpenComplete
    <p>Finished tasks stay in your task records and are shown here for owner review. Tasks without a completion date are clearly flagged for verification.</p>
    {completedTasks.length?completedTasks.slice(0,10).map(t=><div className="owner-office-list-row" key={t.id}><span><b>{t.title}</b><small>{t.category||"General"} · {t.assigned_to||"No assignee"} · {t.completed_at?dateLabel(t.completed_at):"Needs completion-date verification"}</small></span><button onClick={onOpenTasks}>Open task board</button></div>):<p className="muted">No completed tasks are recorded yet. When a task is marked Done, it will appear here.</p>}
    <button className="owner-office-secondary" onClick={onOpenCompletedTasks}>View all completed tasks →</button>
+  </section>
+  <section className="owner-office-panel owner-office-documents">
+   <div className="owner-office-heading"><div><p className="bot-kicker">PRIVATE FILE REVIEW</p><h3>📁 Documents awaiting your review</h3></div><span className="owner-office-status">{documents.filter(file=>!!file.id).length} files</span></div>
+   <p>Recent files from your private document library are listed here for review. Opening the Documents area lets you preview or download a file. Nothing is published, sent, or moved automatically.</p>
+   {documents.filter(file=>!!file.id).slice(0,8).map(file=><div className="owner-office-list-row" key={(file._folderPath||'')+'/'+file.name}>
+    <span><b>{file.name.replace(/^[0-9a-f-]{36}-/,'')}</b><small>{file._folderPath||'Main Documents'} · {file.metadata?.mimetype||'Private file'}</small></span>
+    <button onClick={()=>onOpenDocuments?.(file._folderPath||'')}>Review file</button>
+   </div>)}
+   {!documents.some(file=>!!file.id)&&<p className="muted">No files are currently visible in the private library, or the library could not be loaded. Open Documents to check the storage status.</p>}
+   <button className="owner-office-secondary" onClick={()=>onOpenDocuments?.('')}>Open Document Center →</button>
   </section>
   <section className="owner-office-panel"><div className="owner-office-heading"><div><p className="bot-kicker">VERIFIED ADMINISTRATIVE RECORD</p><h3>{report?report.type==='daily'?'Daily Secretary Report':'Weekly Secretary Report':'Secretary report preview'}</h3></div>{report&&<span className="owner-office-status">Generated {dateLabel(report.generated_at)}</span>}</div>
    {report?<><div className="owner-office-stats owner-office-report-stats"><article><small>Verified completions</small><strong>{report.totals.verified_completions}</strong></article><article><small>Needs verification</small><strong>{report.totals.unverified_done}</strong></article><article><small>In progress</small><strong>{report.totals.in_progress}</strong></article><article><small>Approvals</small><strong>{report.totals.owner_approvals}</strong></article></div>
