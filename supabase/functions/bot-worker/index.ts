@@ -58,6 +58,10 @@ import {
   verifyScoutEvidence,
   verifySecurityEvidence,
   verifyTaskyEvidence,
+  buildTaskEditEvidence,
+  validateTaskEditValue,
+  verifyTaskEditEvidence,
+  type TaskEditProposal,
   type BotJobRow,
   type TaskCheck,
   type TaskRow,
@@ -853,6 +857,60 @@ Deno.serve(async (req) => {
           output = verification;
           resultText = verification.verified
             ? "Boss verification passed: Scout findings are cited, caps respected, approval gate passes, nothing published."
+            : `Boss verification found mismatches: ${verification.mismatches.join("; ")}`;
+        }
+      } else if (job.action_type === "task_edit_apply" || job.action_type === "boss_verify_task_edit") {
+        // Approval-gated task edits: apply ONLY a proposal Christina
+        // approved exactly; Boss re-reads proposal + task. No deletes.
+        const readProposal = async (proposalId: string): Promise<TaskEditProposal> => {
+          const { data, error } = await admin.rpc("task_edit_proposal_check", {
+            p_user_id: job.user_id, p_proposal_id: proposalId,
+          });
+          if (error || !data) throw new Error(String(error?.message || "Proposal check failed."));
+          return data as TaskEditProposal;
+        };
+        if (job.action_type === "task_edit_apply") {
+          const proposalId = job.input_payload?.proposal_id;
+          if (typeof proposalId !== "string") throw new Error("Task edit job has no proposal_id.");
+          const before = await readProposal(proposalId);
+          if (before.status !== "approved" || !before.decided_by || !before.decided_at) {
+            throw new Error("Proposal is not owner-approved; refusing to apply.");
+          }
+          if (validateTaskEditValue(before.field_name, before.proposed_value) === null) {
+            throw new Error("Approved value fails field validation; refusing to apply.");
+          }
+          const { data: applied, error } = await admin.rpc("apply_approved_task_edit", {
+            p_user_id: job.user_id, p_proposal_id: proposalId, p_job_id: job.id,
+          });
+          if (error) throw new Error(String(error.message || "Apply failed."));
+          const after = await readProposal(proposalId);
+          if (after.status !== "applied") throw new Error("Proposal did not reach applied state.");
+          output = buildTaskEditEvidence(after, String(applied?.applied_at ?? now.toISOString()));
+          resultText =
+            `Approved task edit applied: ${after.field_name} ` +
+            `${after.current_value ?? "(empty)"} -> ${after.proposed_value} ` +
+            `on "${after.task_title ?? after.task_id}". Nothing deleted.`;
+        } else {
+          const parentId = job.parent_job_id ?? job.input_payload?.parent_job_id;
+          if (typeof parentId !== "string") throw new Error("Verification job has no parent job.");
+          const { data: parent, error: parentError } = await admin
+            .from("bot_jobs")
+            .select("id,output_payload,status")
+            .eq("id", parentId)
+            .eq("user_id", job.user_id)
+            .single();
+          if (parentError || !parent) throw new Error("Parent task_edit_apply job not found.");
+          const proposalId = (parent.output_payload as any)?.proposal_id ??
+            job.input_payload?.proposal_id;
+          let fresh: TaskEditProposal | null = null;
+          if (typeof proposalId === "string") {
+            try { fresh = await readProposal(proposalId); } catch { fresh = null; }
+          }
+          const verification = verifyTaskEditEvidence(
+            parentId, parent.output_payload, fresh, now.toISOString());
+          output = verification;
+          resultText = verification.verified
+            ? "Boss verification passed: approved task edit is applied exactly, nothing deleted."
             : `Boss verification found mismatches: ${verification.mismatches.join("; ")}`;
         }
       } else if (job.action_type === "tasky_execute_task") {

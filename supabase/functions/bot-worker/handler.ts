@@ -160,6 +160,8 @@ export const ALLOWED_ACTION_TYPES = [
   "boss_verify_scout_scan",
   "scout_web_research",
   "boss_verify_scout_research",
+  "task_edit_apply",
+  "boss_verify_task_edit",
 ] as const;
 export type AllowedActionType = (typeof ALLOWED_ACTION_TYPES)[number];
 
@@ -1802,5 +1804,136 @@ export function verifyScoutEvidence(
     reported_research_open: rep.research_open ?? null,
     fresh_research_open: fresh.research_open,
     mismatches,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Approval-gated task edits: task_edit_apply + boss_verify_task_edit
+// A bot only PROPOSES one change (status / assigned_to / due_date) into
+// bot_task_edit_proposals. Nothing applies until Christina approves that
+// exact proposal in Owner Office; approval enqueues task_edit_apply, the
+// apply RPC re-checks approval + current value, and Boss verifies by
+// fresh re-read. No deletes, no clearing a field, no other fields.
+// ---------------------------------------------------------------------------
+
+export const TASK_EDIT_FIELDS = ["status", "assigned_to", "due_date"] as const;
+export type TaskEditField = (typeof TASK_EDIT_FIELDS)[number];
+export const TASK_EDIT_STATUSES = ["Planned", "In Progress", "Blocked", "Done"] as const;
+
+export interface TaskEditProposal {
+  id: string;
+  task_id: string;
+  task_title: string | null;
+  proposed_by_bot: string;
+  field_name: string;
+  current_value: string | null;
+  proposed_value: string;
+  reason: string;
+  status: string;
+  decided_by: string | null;
+  decided_at: string | null;
+  applied_at: string | null;
+  task_status: string | null;
+  task_assigned_to: string | null;
+  task_due_date: string | null;
+}
+
+export function validateTaskEditValue(field: string, value: unknown): string | null {
+  if (!(TASK_EDIT_FIELDS as readonly string[]).includes(field)) return null;
+  if (typeof value !== "string") return null;
+  const v = value.trim();
+  if (!v) return null; // never clear/delete a field in this slice
+  if (field === "status") {
+    return (TASK_EDIT_STATUSES as readonly string[]).includes(v) ? v : null;
+  }
+  if (field === "due_date") {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return null;
+    const d = new Date(`${v}T00:00:00Z`);
+    return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v ? v : null;
+  }
+  return v.length <= 200 ? v : null;
+}
+
+export function taskEditCurrentValue(p: TaskEditProposal): string | null {
+  if (p.field_name === "status") return p.task_status;
+  if (p.field_name === "assigned_to") return p.task_assigned_to;
+  if (p.field_name === "due_date") return p.task_due_date;
+  return null;
+}
+
+export interface TaskEditEvidence {
+  action: "task_edit_apply";
+  proposal_id: string;
+  task_id: string;
+  field_name: string;
+  before_value: string | null;
+  after_value: string;
+  proposed_by_bot: string;
+  owner_approved: true;
+  deleted: false;
+  applied_at: string;
+}
+
+export function buildTaskEditEvidence(
+  p: TaskEditProposal, appliedAt: string,
+): TaskEditEvidence {
+  return {
+    action: "task_edit_apply",
+    proposal_id: p.id,
+    task_id: p.task_id,
+    field_name: p.field_name,
+    before_value: p.current_value,
+    after_value: p.proposed_value,
+    proposed_by_bot: p.proposed_by_bot,
+    owner_approved: true,
+    deleted: false,
+    applied_at: appliedAt,
+  };
+}
+
+export interface TaskEditVerificationResult {
+  action: "boss_verify_task_edit";
+  parent_job_id: string;
+  proposal_id: string | null;
+  verified: boolean;
+  mismatches: string[];
+  verified_at: string;
+}
+
+export function verifyTaskEditEvidence(
+  parentJobId: string,
+  reported: unknown,
+  fresh: TaskEditProposal | null,
+  verifiedAt: string,
+): TaskEditVerificationResult {
+  const mismatches: string[] = [];
+  const rep = (reported ?? {}) as Partial<TaskEditEvidence>;
+  if (rep.action !== "task_edit_apply") mismatches.push("action is not task_edit_apply");
+  if (rep.deleted !== false) mismatches.push("deleted must be false");
+  if (rep.owner_approved !== true) mismatches.push("owner_approved must be true");
+  if (!fresh) {
+    mismatches.push("proposal not found on fresh re-read");
+  } else {
+    if (rep.proposal_id !== fresh.id) mismatches.push("proposal_id mismatch");
+    if (rep.task_id !== fresh.task_id) mismatches.push("task_id mismatch");
+    if (rep.field_name !== fresh.field_name) mismatches.push("field_name mismatch");
+    if (rep.after_value !== fresh.proposed_value) mismatches.push("after_value is not the approved proposed_value");
+    if (fresh.status !== "applied") mismatches.push(`proposal status is ${fresh.status}, not applied`);
+    if (!fresh.decided_by || !fresh.decided_at) mismatches.push("proposal has no owner decision recorded");
+    const nowValue = taskEditCurrentValue(fresh);
+    if (nowValue !== fresh.proposed_value) {
+      mismatches.push(`task ${fresh.field_name} is ${nowValue ?? "(empty)"}, not approved value ${fresh.proposed_value}`);
+    }
+    if (validateTaskEditValue(fresh.field_name, fresh.proposed_value) === null) {
+      mismatches.push("approved value fails field validation");
+    }
+  }
+  return {
+    action: "boss_verify_task_edit",
+    parent_job_id: parentJobId,
+    proposal_id: fresh?.id ?? (typeof rep.proposal_id === "string" ? rep.proposal_id : null),
+    verified: mismatches.length === 0,
+    mismatches,
+    verified_at: verifiedAt,
   };
 }
