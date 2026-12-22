@@ -68,7 +68,7 @@ describe('BotTeam workspaces', () => {
     mocks.invoke.mockResolvedValue({ data: null, error: { message: 'control unavailable' } })
     render(<BotTeam tasks={sampleTasks} logs={[]} userId="owner-1" />)
     openBot('Brainy')
-    await waitFor(() => expect(screen.getByText(/Emergency Stop status is unavailable/i)).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByText(/Emergency Stop status could not be verified/i)).toBeInTheDocument())
     expect(screen.getByRole('button', { name: 'Run workspace test' })).toBeDisabled()
     expect(mocks.inserts).toHaveLength(0)
   })
