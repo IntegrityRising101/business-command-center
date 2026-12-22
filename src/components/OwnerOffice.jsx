@@ -46,7 +46,7 @@ export default function OwnerOffice({tasks=[],logs=[],onOpenTasks,onOpenComplete
  const report=selected||history[0]?.report;
  const showReport=r=>setSelected(r);
  return <main className="owner-office">
-  <section className="owner-office-hero"><div><p className="bot-kicker">INTEGRITY RISING · PRIVATE OWNER WORKSPACE</p><h2>Owner Office</h2><p>Your central place for oversight, verified accomplishments, approvals, and follow-through.</p></div><div className="owner-office-mark">✦</div></section>
+  <section className="owner-office-hero"><div><p className="bot-kicker">INTEGRITY RISING · PRIVATE OWNER WORKSPACE</p><h2>Owner Office</h2><p>Your central place for oversight, verified accomplishments, approvals, and follow-through.</p></div><div><a href="#bot-deliveries"><button type="button" className="gold">📁 Open Bot Deliveries</button></a><div className="owner-office-mark">✦</div></div></section>
   <section className="owner-office-stats" aria-label="Owner overview">
    <article><small>Open work</small><strong>{open.length}</strong></article><article><small>Overdue</small><strong className={overdue.length?'attention-number':''}>{overdue.length}</strong></article><article><small>Awaiting approval</small><strong>{approvals.length}</strong></article><article><small>Verified completed</small><strong>{tasks.filter(t=>t.status==='Done'&&t.completed_at).length}</strong></article>
   </section>
