@@ -31,6 +31,9 @@ export default function BotDeliveries() {
   const [jobs, setJobs] = useState(null);
   const [loadError, setLoadError] = useState('');
   const [refreshing, setRefreshing] = useState(false);
+  const [panelOpen, setPanelOpen] = useState(true);
+  const [openBots, setOpenBots] = useState({});
+  const toggleBot = (bot) => setOpenBots((prev) => ({ ...prev, [bot]: !(prev[bot] ?? true) }));
 
   const load = useCallback(async () => {
     if (!supabase) return;
@@ -58,14 +61,19 @@ export default function BotDeliveries() {
   const total = groups.reduce((sum, g) => sum + g.deliveries.length, 0);
 
   return (
-    <section className="owner-office-panel" aria-label="Bot Deliveries folder">
+    <section className="owner-office-panel" id="bot-deliveries" aria-label="Bot Deliveries folder">
       <div className="owner-office-heading">
         <div>
           <p className="bot-kicker">OWNER FOLDER · {BOT_DELIVERIES_FOLDER.toUpperCase()}</p>
-          <h3>📁 Bot Deliveries</h3>
+          <h3>
+            <button type="button" onClick={() => setPanelOpen((v) => !v)} aria-expanded={panelOpen}>
+              📁 {panelOpen ? 'Close' : 'Open'} Bot Deliveries
+            </button>
+          </h3>
         </div>
         <span className="owner-office-status">{total} delivered</span>
       </div>
+      {panelOpen && (<>
       <p>
         Where the bots leave a finished assignment for you. A delivery lands
         here only after it is completed, the approval gate has passed, and
@@ -81,19 +89,29 @@ export default function BotDeliveries() {
           be hiding finished work. Re-check before assuming nothing was delivered.
         </p>
       )}
+      {!loadError && jobs === null && !refreshing && (
+        <p className="muted">Tap Refresh deliveries to check this folder.</p>
+      )}
       {!loadError && jobs !== null && !total && (
         <p className="muted">
-          No Boss-verified deliveries yet. When a bot assignment completes and
-          Boss passes it, the delivery will be left here.
+          📭 This folder is empty — no Boss-verified deliveries yet. When a bot
+          assignment completes, passes approval, and Boss verifies it, the
+          delivery will appear here. (Documents → Owner → Bot Deliveries is a
+          separate file folder; bots do not write files there yet, so empty
+          there is expected.)
         </p>
       )}
       {groups.map(({ bot, deliveries }) => (
         <div key={bot}>
-          <h4>📁 {bot} <small>· {deliveries.length} deliver{deliveries.length === 1 ? 'y' : 'ies'}</small></h4>
-          {deliveries.map((job) => (
+          <h4>
+            <button type="button" onClick={() => toggleBot(bot)} aria-expanded={openBots[bot] ?? true}>
+              📁 {bot} — {(openBots[bot] ?? true) ? 'Close' : 'Open'} <small>· {deliveries.length} deliver{deliveries.length === 1 ? 'y' : 'ies'} · tap to {(openBots[bot] ?? true) ? 'close' : 'open'}</small>
+            </button>
+          </h4>
+          {(openBots[bot] ?? true) && deliveries.map((job) => (
             <details className="owner-office-list-row" key={job.id}>
               <summary>
-                <b>{deliveryLabel(job)}</b>
+                <b>{deliveryLabel(job)}</b> <span>— Tap to open</span>
                 <small>
                   Completed {dateLabel(job.completed_at)} · Boss-verified
                   {job.verified_at ? ` ${dateLabel(job.verified_at)}` : ''}
@@ -105,6 +123,7 @@ export default function BotDeliveries() {
           ))}
         </div>
       ))}
+      </>)}
     </section>
   );
 }
