@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   validateSocialDraft, normalizeSocialDraft, submitForApproval, approveDraft,
   rejectDraft, editDraft, isApprovalCurrent, canBotPublish,
-  groupDraftsByDay, weeklySummary,
+  groupDraftsByDay, weeklySummary, markPostedManually,
 } from '../lib/socialDrafts';
 
 const base = {
@@ -51,6 +51,16 @@ describe('social draft queue hard limits', () => {
     expect(approveDraft(draft, { approvedBy: 'owner-1' }).ok).toBe(false);
     const pending = submitForApproval(draft).draft;
     expect(rejectDraft(pending).draft.status).toBe('rejected');
+  });
+
+  it('marks only an approved exact version as posted manually', () => {
+    const pending = submitForApproval(normalizeSocialDraft(base)).draft;
+    expect(markPostedManually(pending).ok).toBe(false);
+    const approved = approveDraft(pending, { approvedBy: 'owner-1' }).draft;
+    const posted = markPostedManually(approved, { postUrl: 'https://example.com/post' });
+    expect(posted.ok).toBe(true);
+    expect(posted.draft.status).toBe('posted_manually');
+    expect(posted.draft.publishing_enabled).toBe(false);
   });
 
   it('groups the weekly schedule by day, unscheduled last', () => {

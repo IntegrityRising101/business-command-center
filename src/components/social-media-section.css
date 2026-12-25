@@ -1,0 +1,31 @@
+.social-media-section { overflow-wrap: anywhere; }
+.social-section-head {
+  display: flex; flex-wrap: wrap; gap: 16px;
+  align-items: flex-start; justify-content: space-between;
+}
+.social-section-tabs, .social-draft-actions {
+  display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0;
+}
+.social-section-tabs button, .social-draft-actions button,
+.social-media-section > div > button { min-height: 44px; }
+.social-section-tabs button.active { font-weight: 700; text-decoration: underline; }
+.social-summary-grid {
+  display: grid; gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+}
+.social-summary-grid article {
+  border: 1px solid currentColor; border-radius: 12px; padding: 16px;
+}
+.social-summary-grid strong { display: block; font-size: 2rem; }
+.social-draft-form {
+  display: grid; gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  margin-bottom: 24px;
+}
+.social-draft-form label { display: grid; gap: 6px; }
+.social-draft-form input, .social-draft-form select,
+.social-draft-form textarea { min-height: 44px; width: 100%; box-sizing: border-box; }
+.social-wide { grid-column: 1 / -1; }
+@media (max-width: 640px) {
+  .social-section-tabs button { flex: 1 1 45%; }
+}

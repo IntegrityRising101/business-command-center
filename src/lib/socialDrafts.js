@@ -12,6 +12,7 @@ export const SOCIAL_DRAFT_STATUSES = [
   'pending_approval',
   'approved',
   'rejected',
+  'posted_manually',
 ];
 
 export const SOCIAL_DRAFT_KINDS = ['post', 'reel', 'story', 'video', 'link'];
@@ -140,6 +141,29 @@ export function editDraft(draft, changes = {}) {
   return next;
 }
 
+// Owner-only record after she posts an approved exact version herself.
+// This never publishes anything; it only closes the loop in the queue.
+export function markPostedManually(draft, { postedAt, postUrl } = {}) {
+  if (!isApprovalCurrent(draft)) {
+    return { ok: false, errors: ['Only an approved exact version can be marked posted.'], draft };
+  }
+  const url = String(postUrl || '').trim();
+  if (url && !url.startsWith('https://')) {
+    return { ok: false, errors: ['Post URL must start with https://.'], draft };
+  }
+  return {
+    ok: true,
+    errors: [],
+    draft: {
+      ...draft,
+      status: 'posted_manually',
+      posted_at: postedAt || null,
+      post_url: url || null,
+      publishing_enabled: false,
+    },
+  };
+}
+
 export function isApprovalCurrent(draft) {
   return Boolean(
     draft?.status === 'approved'
@@ -179,5 +203,6 @@ export function weeklySummary(drafts = []) {
     byStatus,
     awaitingApproval: byStatus.pending_approval,
     approvedReadyForOwner: drafts.filter(isApprovalCurrent).length,
+    postedManually: byStatus.posted_manually,
   };
 }
