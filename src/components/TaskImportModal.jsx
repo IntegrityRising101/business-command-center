@@ -84,7 +84,7 @@ export default function TaskImportModal({tasks,userId,onClose,onImported}){
     setMessage('')
     onImported(data||[])
   }
-  return <div className="shade" onClick={onClose}><section className="modal task-import-modal" role="dialog" aria-modal="true" aria-labelledby="task-import-title" onClick={e=>e.stopPropagation()}>
+  return <div className="shade"><section className="modal task-import-modal" role="dialog" aria-modal="true" aria-labelledby="task-import-title">
     <div className="paneltop"><div><p className="eyebrow">TASK BOARD</p><h2 id="task-import-title">Import tasks</h2><p className="muted">Bring an existing task list into your private workspace.</p></div><button type="button" onClick={onClose}>Close ✕</button></div>
     <div className="email-notice"><strong>Start with the CSV template</strong><p>Download it, open it in Excel or Google Sheets, add your tasks, then save or download as CSV.</p><button type="button" onClick={downloadTemplate}>↓ Download task import template</button></div>
     <label className="task-import-file">Choose CSV file<input type="file" accept=".csv,text/csv" onChange={loadFile}/></label>
