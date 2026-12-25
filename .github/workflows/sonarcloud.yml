@@ -22,16 +22,28 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Check out source
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
 
       - name: Cache SonarQube packages
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.sonar/cache
           key: ${{ runner.os }}-sonar
           restore-keys: ${{ runner.os }}-sonar
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run tests with coverage
+        run: npx vitest run $(ls src/test/documentFolders.test.js src/test/DocumentCenter.test.jsx src/test/botDeliveriesPanel.test.jsx src/test/botDeliveries.test.js 2>/dev/null) --coverage --coverage.include='src/**/*.{js,jsx}'
 
       - name: Analyze with SonarCloud
         uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16
@@ -41,3 +53,4 @@ jobs:
           args: >
             -Dsonar.organization=integrityrising101
             -Dsonar.projectKey=integrityrising101_business-command-center
+            -Dsonar.javascript.lcov.reportPaths=coverage/lcov.info
