@@ -36,7 +36,10 @@ function loadState(userId) {
 }
 
 function newId() {
-  return window.crypto?.randomUUID?.() || `social-${Date.now()}-${Math.random()}`;
+  if (window.crypto?.randomUUID) return window.crypto.randomUUID();
+  const bytes = new Uint8Array(16);
+  window.crypto.getRandomValues(bytes);
+  return `social-${Date.now()}-${[...bytes].map((b) => b.toString(16).padStart(2, '0')).join('')}`;
 }
 
 const emptyForm = {
