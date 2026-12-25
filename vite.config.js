@@ -16,7 +16,7 @@ export default defineConfig({
       provider: 'v8',
       reporter: ['text', 'lcov'],
       reportsDirectory: './coverage',
-      include: ['src/components/BotTeam.jsx', 'src/components/TaskImportModal.jsx'],
+      include: ['src/components/BotTeam.jsx', 'src/components/DocumentCenter.jsx', 'src/lib/documentFolders.js', 'src/components/TaskImportModal.jsx'],
       exclude: ['src/test/**'],
     },
   },
