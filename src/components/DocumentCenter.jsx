@@ -1,5 +1,5 @@
 import React from 'react';
-import {parentFolderPath,folderBreadcrumb} from '../lib/documentFolders';
+import {parentFolderPath,folderBreadcrumb,refreshFolderItems} from '../lib/documentFolders';
 
 export default function DocumentCenter({
   documents, documentFolders, currentFolder, setCurrentFolder, preview, setPreview,
@@ -23,7 +23,7 @@ export default function DocumentCenter({
 <button onClick={()=>setCurrentFolder('')} disabled={!currentFolder}>⌂ All Documents</button>
 <button onClick={()=>setCurrentFolder(parentFolderPath(currentFolder))} disabled={!currentFolder}>← Back one folder</button>
 <strong>📁 {folderBreadcrumb(currentFolder)}</strong>
-<button onClick={async()=>{setDocumentMessage('Refreshing private folder…');const {data,error}=await supabase.storage.from('private-documents').list(folderPath,{limit:1000,sortBy:{column:'name',order:'asc'}});if(error){setDocumentMessage('Could not refresh folder: '+error.message);return}setDocuments((data||[]).filter(x=>x.name&&!x.name.startsWith('.')).map(x=>({...x,_folderPath:currentFolder})));setDocumentMessage('Folder refreshed. Your private files are up to date.')}} disabled={uploading}>↻ Refresh</button>
+<button onClick={async()=>{setDocumentMessage('Refreshing private folder…');try{const items=await refreshFolderItems(supabase.storage,folderPath);setDocuments(items.map(x=>({...x,_folderPath:currentFolder})));setDocumentMessage('Folder refreshed. Your private files are up to date.')}catch(error){setDocumentMessage('Could not refresh folder: '+error.message)}}} disabled={uploading}>↻ Refresh</button>
 <input aria-label="New folder name" placeholder="Name your new folder" value={newFolder} onChange={e=>setNewFolder(e.target.value)} style={{maxWidth:210}}/>
 <button onClick={createFolder} disabled={!newFolder.trim()||uploading}>＋ Add folder</button>
 </div>
