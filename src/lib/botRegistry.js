@@ -27,6 +27,8 @@ export const BOT_REGISTRY = [
       'boss_verify_security_scan',
       'boss_verify_cheer_wins',
       'boss_verify_doc_scan',
+      'boss_verify_doc_read',
+      'boss_verify_doc_move',
       'boss_verify_maily_draft',
       'boss_verify_scout_scan',
       'boss_verify_scout_research',
