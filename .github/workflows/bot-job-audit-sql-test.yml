@@ -5,6 +5,7 @@ on:
     branches: ['main']
     paths:
       - 'supabase/migrations/**'
+      - 'supabase/migrations-archive-2026-12/**'
       - 'supabase/tests/**'
       - '.github/workflows/bot-job-audit-sql-test.yml'
   workflow_dispatch:
@@ -142,14 +143,14 @@ jobs:
           PGPASSWORD: postgres
         run: |
           psql -h localhost -U postgres -d bcc_test -v ON_ERROR_STOP=1 \
-            -f supabase/migrations/20261207110000_bot_job_execution_audit.sql
+            -f supabase/migrations-archive-2026-12/20261207110000_bot_job_execution_audit.sql
 
       - name: Reconcile the existing audit table and replace snapshot logging
         env:
           PGPASSWORD: postgres
         run: |
           psql -h localhost -U postgres -d bcc_test -v ON_ERROR_STOP=1 \
-            -f supabase/migrations/20261208110000_reconcile_bot_job_execution_audit.sql
+            -f supabase/migrations-archive-2026-12/20261208110000_reconcile_bot_job_execution_audit.sql
 
       - name: Run rollback-only audit integration test
         env:
