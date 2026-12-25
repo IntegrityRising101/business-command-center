@@ -31,6 +31,14 @@ import {
   verifyBuildEvidence,
   verifyCheerEvidence,
   verifyDocEvidence,
+  validateDocRelativePath,
+  isDocReadablePath,
+  buildDocReadEvidence,
+  verifyDocReadEvidence,
+  validateDocMove,
+  buildDocMoveEvidence,
+  verifyDocMoveEvidence,
+  type DocMoveProposal,
   verifyMailyEvidence,
   verifyDeadlineEvidence,
   verifyPmEvidence,
@@ -780,4 +788,69 @@ Deno.test("verifyTaskEditEvidence passes only on applied approved exact value", 
   assertEquals(verifyTaskEditEvidence("job-1", { ...ev, deleted: true }, taskEditProposal, "t").verified,
     false, "delete claim fails");
   assertEquals(verifyTaskEditEvidence("job-1", ev, null, "t").verified, false, "missing fails");
+});
+
+Deno.test("doc read: path validation refuses traversal and placeholders", () => {
+  assertEquals(validateDocRelativePath("Needs Review/abc-notes.md"), "Needs Review/abc-notes.md", "ok path");
+  assertEquals(validateDocRelativePath("../secret.txt"), null, "traversal");
+  assertEquals(validateDocRelativePath("/etc/passwd"), null, "absolute");
+  assertEquals(validateDocRelativePath("a\\b.txt"), null, "backslash");
+  assertEquals(validateDocRelativePath("Needs Review/.folder"), null, "placeholder");
+  assertEquals(validateDocRelativePath(""), null, "empty");
+  assertEquals(isDocReadablePath("a/notes.md"), true, "md readable");
+  assertEquals(isDocReadablePath("a/book.pdf"), false, "pdf not in this slice");
+  assertEquals(isDocReadablePath("a/photo.png"), false, "image not readable");
+  assertEquals(isAllowedActionType("doc_read_file"), true, "read allowed");
+  assertEquals(isAllowedActionType("doc_delete_file"), false, "no delete action");
+  assertEquals(isAllowedActionType("doc_rename_file"), false, "no rename action");
+});
+
+Deno.test("doc read evidence + Boss verify by fresh re-read", () => {
+  const ev = buildDocReadEvidence({
+    path: "Needs Review/abc-notes.md", text: "hello brave world\nsecond line",
+    sha256: "a".repeat(64), sizeBytes: 30, readAt: "2026-12-25T10:00:00Z",
+  });
+  assertEquals(ev.contents_read, true, "contents read");
+  assertEquals(ev.modified, false, "not modified");
+  assertEquals(ev.word_count, 5, "words");
+  assertEquals(verifyDocReadEvidence("job-1", ev, ev, "t").verified, true, "exact");
+  assertEquals(verifyDocReadEvidence("job-1", ev,
+    { ...ev, sha256: "b".repeat(64) }, "t").verified, false, "changed file fails");
+  assertEquals(verifyDocReadEvidence("job-1", { ...ev, modified: true }, ev, "t").verified,
+    false, "modified claim fails");
+  assertEquals(verifyDocReadEvidence("job-1", ev, null, "t").verified, false, "missing fails");
+});
+
+Deno.test("doc move: same filename only, never rename or stay put", () => {
+  assertEquals(validateDocMove("Needs Review/abc-notes.md", "02_Books & Publishing"),
+    "02_Books & Publishing/abc-notes.md", "move keeps filename");
+  assertEquals(validateDocMove("Needs Review/abc-notes.md", "Needs Review"), null, "same place");
+  assertEquals(validateDocMove("../abc.md", "Books"), null, "traversal source");
+  assertEquals(validateDocMove("Needs Review/abc.md", "../Books"), null, "traversal dest");
+  assertEquals(isAllowedActionType("doc_move_file"), true, "move allowed");
+  assertEquals(isAllowedActionType("boss_verify_doc_move"), true, "boss move allowed");
+});
+
+const docMoveProposal: DocMoveProposal = {
+  id: "mp1", source_path: "Needs Review/abc-notes.md",
+  dest_folder: "02_Books & Publishing", dest_path: "02_Books & Publishing/abc-notes.md",
+  reason: "Belongs with books", status: "applied",
+  decided_by: "owner-1", decided_at: "2026-12-25T10:00:00Z",
+  applied_at: "2026-12-25T10:01:00Z",
+};
+
+Deno.test("verifyDocMoveEvidence passes only on applied approved move", () => {
+  const ev = buildDocMoveEvidence(docMoveProposal, "2026-12-25T10:01:00Z");
+  assertEquals(ev.renamed, false, "never renamed");
+  assertEquals(verifyDocMoveEvidence("job-1", ev, docMoveProposal, false, true, "t").verified,
+    true, "exact");
+  assertEquals(verifyDocMoveEvidence("job-1", ev,
+    { ...docMoveProposal, status: "pending", decided_by: null, decided_at: null },
+    false, true, "t").verified, false, "unapproved fails");
+  assertEquals(verifyDocMoveEvidence("job-1", ev, docMoveProposal, true, true, "t").verified,
+    false, "source still there fails");
+  assertEquals(verifyDocMoveEvidence("job-1", ev, docMoveProposal, false, false, "t").verified,
+    false, "dest missing fails");
+  assertEquals(verifyDocMoveEvidence("job-1", { ...ev, deleted: true },
+    docMoveProposal, false, true, "t").verified, false, "delete claim fails");
 });

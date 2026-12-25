@@ -35,7 +35,8 @@ describe('canonical bot registry', () => {
     expect(getBot('Maily').mode).toBe('draft_only');
     expect(getBot('Maily').limits).toMatch(/cannot send/i);
     expect(getBot('Cheer Bot').limits).toMatch(/never posts/i);
-    expect(getBot('Doc Bot').limits).toMatch(/metadata only/i);
+    expect(getBot('Doc Bot').limits).toMatch(/one owner-named text file/i);
+    expect(getBot('Doc Bot').limits).toMatch(/never overwrite, rename, delete/i);
     expect(getBot('Scout').limits).toMatch(/owner-approved Tavily/i);
     expect(getBot('Scout').limits).toMatch(/800 credits/i);
     expect(getBot('Scout').limits).toMatch(/nothing published/i);

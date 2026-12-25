@@ -797,3 +797,38 @@ list spot-checked against the app, `web_accessed:false` /
 Rollback: undeploy the updated worker, drop `enqueue_scout_scan`,
 restore claim/complete/reaper RPCs from the Maily migration. The
 migration alters no data.
+
+## Doc read/move slice (doc_read_file, doc_move_file) — draft, approved 2026-12-25
+
+Christina approved Doc reading contents and moving files as approved
+slices. Draft PR only: do not apply the migration, redeploy the worker,
+or run a proof until she approves each exact step by name.
+
+- **Read** (`doc_read_file` + `boss_verify_doc_read`): one owner-named
+  text file at a time (`.txt/.md/.markdown/.csv/.json/.log`) inside the
+  owner's own `private-documents` prefix. 1 MB cap checked from metadata
+  before download; evidence carries a 4000-char excerpt, word/line/char
+  counts, and SHA-256, with `modified/deleted/published=false` enforced
+  in the complete RPC. Boss re-reads and compares hash/counts/excerpt.
+  No bulk reading; PDF/binary parsing is a later slice.
+- **Move** (`doc_move_file` + `boss_verify_doc_move`): `propose_doc_move`
+  creates a pending proposal in `bot_doc_move_proposals` and moves
+  nothing. Christina approves that exact source -> destination
+  (`approve_doc_move_proposal`, authenticated owner), which enqueues the
+  move. Same filename always (never a rename), destination must not
+  already exist (never overwrite), never delete/share/publish. Boss
+  verifies applied + owner-decided + at destination + gone from source.
+- **Per-company folders:** the destination folder comes from that
+  company's own approved folder map. Integrity Rising's six folders are
+  hers; every other company gets its own folders adjusted to its needs.
+  Nothing in this slice hard-codes a folder name, and paths stay under
+  the owner `user_id` prefix until company-prefix storage + the
+  two-company denial proof are built and proven.
+- Allowlist grows 26 -> 30 (handler, claim, complete, reaper, registry,
+  core template). Emergency Stop blocks enqueue/propose/approve/claim/
+  complete. Migration: `20261225050000_doc_read_move.sql`.
+- Proof plan after exact approvals: migration paste in split steps,
+  worker redeploy (**Edge Functions -> bot_worker, not SQL Editor**),
+  one harmless text file read + Boss verify, one Needs Review file move
+  proposal approved exactly + Boss verify, then a refused unapproved
+  move check. Nothing is proven until those run.

@@ -101,10 +101,10 @@ export const BOT_REGISTRY = [
   {
     name: 'Doc Bot',
     role: 'Document organizer',
-    mode: 'read_only_scan',
+    mode: 'approval_gated',
     canExecute: true,
-    actionTypes: ['doc_metadata_scan'],
-    limits: 'Storage metadata only; never reads contents, moves, renames, or deletes.',
+    actionTypes: ['doc_metadata_scan', 'doc_read_file', 'doc_move_file'],
+    limits: 'Metadata scan daily; reads one owner-named text file at a time (size/excerpt capped); moves only after owner approves that exact source to destination, same filename, never overwrite, rename, delete, share, or publish.',
   },
   {
     name: 'Maily',
