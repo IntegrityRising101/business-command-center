@@ -77,4 +77,10 @@ jobs:
 
       - name: Stop isolated local Supabase stack
         if: always() && steps.setup_supabase.outcome == 'success'
-        run: supabase stop --no-backup
+        shell: bash
+        run: |
+          if command -v supabase >/dev/null 2>&1; then
+            supabase stop --no-backup
+          else
+            echo "::warning::Supabase CLI is not on PATH; skipping cleanup. The GitHub-hosted runner will be discarded after this job."
+          fi
