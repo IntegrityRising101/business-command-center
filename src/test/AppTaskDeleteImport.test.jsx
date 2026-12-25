@@ -226,7 +226,7 @@ describe('App task board', () => {
       within(taskCard('Beta task')).getByText(/Pending Christina’s approval/),
     ).toBeInTheDocument();
     expect(within(taskCard('Gamma task')).getByText(/Approved by owner/)).toBeInTheDocument();
-    expect(screen.getByText(/open task needs an owner/)).toBeInTheDocument();
+    expect(screen.getByText(/open task need an owner/)).toBeInTheDocument();
   });
 
   it('filters the board and approves and restatuses tasks', async () => {
