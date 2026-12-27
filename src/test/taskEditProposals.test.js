@@ -1,4 +1,12 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const harness = vi.hoisted(() => ({ rpc: vi.fn(), order: vi.fn() }));
+vi.mock('../lib/supabase', () => ({
+  supabase: {
+    rpc: harness.rpc,
+    from: () => ({ select: () => ({ eq: () => ({ order: harness.order }) }) }),
+  },
+}));
 import { describeProposal, isPendingProposal } from '../lib/taskEditProposals.js';
 
 describe('approval-gated task edit proposals (owner UI helpers)', () => {
@@ -20,7 +28,7 @@ describe('approval-gated task edit proposals (owner UI helpers)', () => {
 });
 
 import React from 'react';
-import { render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import ProposalQueue from '../components/ProposalQueue.jsx';
 import {
   canDecideProposal, describeBotProposal, isExpiredProposal,
@@ -73,5 +81,43 @@ describe('owner proposal queue (clean #114 rebuild)', () => {
   it('renders empty state and disables decisions for a manager', () => {
     render(React.createElement(ProposalQueue, { role: 'manager', initialProposals: [pending] }));
     expect(screen.getAllByRole('button', { name: 'Approve exact proposal' }).at(-1)).toBeDisabled();
+  });
+
+  beforeEach(() => {
+    cleanup();
+    harness.rpc.mockReset().mockResolvedValue({ error: null });
+    harness.order.mockReset().mockResolvedValue({ data: [], error: null });
+  });
+
+  it('loads pending proposals from supabase when none are supplied', async () => {
+    harness.order.mockResolvedValue({ data: [pending], error: null });
+    render(React.createElement(ProposalQueue, { role: 'owner' }));
+    expect(await screen.findByText(/Scout proposes assign_task/)).toBeInTheDocument();
+  });
+
+  it('shows empty queue when load errors', async () => {
+    harness.order.mockResolvedValue({ data: null, error: { message: 'no rpc' } });
+    render(React.createElement(ProposalQueue, { role: 'owner' }));
+    expect(await screen.findByText('No bot proposals waiting for your decision.')).toBeInTheDocument();
+  });
+
+  it('approves exact proposal via RPC and removes it', async () => {
+    render(React.createElement(ProposalQueue, { role: 'owner', initialProposals: [pending] }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Approve exact proposal' }).at(-1));
+    expect(await screen.findByText(/Approved exact proposal/)).toBeInTheDocument();
+    expect(harness.rpc).toHaveBeenCalledWith('decide_bot_proposal', { p_proposal_id: 'p1', p_approve: true });
+    await waitFor(() => expect(screen.queryByText(/Scout proposes/)).not.toBeInTheDocument());
+  });
+
+  it('rejects via RPC and reports decision errors', async () => {
+    render(React.createElement(ProposalQueue, { role: 'owner', initialProposals: [pending] }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Reject' }).at(-1));
+    expect(await screen.findByText(/Proposal rejected/)).toBeInTheDocument();
+    expect(harness.rpc).toHaveBeenCalledWith('decide_bot_proposal', { p_proposal_id: 'p1', p_approve: false });
+
+    harness.rpc.mockResolvedValue({ error: { message: 'denied' } });
+    render(React.createElement(ProposalQueue, { role: 'owner', initialProposals: [{ ...pending, id: 'p2' }] }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Approve exact proposal' }).at(-1));
+    expect(await screen.findByText('Decision not saved: denied')).toBeInTheDocument();
   });
 });
