@@ -154,6 +154,10 @@ export const ALLOWED_ACTION_TYPES = [
   "boss_verify_cheer_wins",
   "doc_metadata_scan",
   "boss_verify_doc_scan",
+  "doc_read_file",
+  "boss_verify_doc_read",
+  "doc_move_file",
+  "boss_verify_doc_move",
   "maily_draft",
   "boss_verify_maily_draft",
   "scout_research_queue_scan",
@@ -1498,6 +1502,237 @@ export function verifyDocEvidence(
   };
 }
 
+
+
+// ---------------------------------------------------------------------------
+// Doc read/move slice: doc_read_file + boss_verify_doc_read,
+// doc_move_file + boss_verify_doc_move.
+// Approved by Christina 2026-12-25 ("what else do we need for doc bot" ->
+// "Read contents, move files — approved slices" -> "yes").
+// READ: one owner-named text file at a time, inside the owner's own
+// private-documents prefix, size-capped before download, excerpt-capped
+// in evidence. No bulk reading, no binary/PDF parsing in this slice.
+// MOVE: proposal only until Christina approves that exact source ->
+// destination in Owner Office; same filename (a move, never a rename),
+// destination must not already exist (never overwrite), never delete.
+// Per-company folders: destination folder is whatever that company's
+// approved folder map says; nothing here hard-codes Integrity Rising's.
+// ---------------------------------------------------------------------------
+
+export const DOC_READ_MAX_BYTES = 1000000;
+export const DOC_READ_EXCERPT_CAP = 4000;
+export const DOC_READABLE_EXTENSIONS = ["txt", "md", "markdown", "csv", "json", "log"] as const;
+
+// A path relative to the owner prefix. Rejects traversal, absolute paths,
+// backslashes, empty/hidden segments, and folder placeholders.
+export function validateDocRelativePath(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const path = value.trim();
+  if (!path || path.length > 500) return null;
+  if (path.startsWith("/") || path.includes("\\") || path.includes("\0")) return null;
+  const parts = path.split("/");
+  if (parts.length > 8) return null;
+  for (const part of parts) {
+    if (!part || part === "." || part === ".." || part.startsWith(".")) return null;
+    if (/[\u0000-\u001f\u007f]/.test(part)) return null;
+  }
+  return path;
+}
+
+export function isDocReadablePath(path: string): boolean {
+  const name = path.split("/").pop() ?? "";
+  const dot = name.lastIndexOf(".");
+  if (dot <= 0) return false;
+  const ext = name.slice(dot + 1).toLowerCase();
+  return (DOC_READABLE_EXTENSIONS as readonly string[]).includes(ext);
+}
+
+export interface DocReadEvidence {
+  action: "doc_read_file";
+  path: string;
+  bucket: string;
+  size_bytes: number;
+  sha256: string;
+  char_count: number;
+  word_count: number;
+  line_count: number;
+  excerpt: string;
+  excerpt_truncated: boolean;
+  contents_read: true;
+  modified: false;
+  deleted: false;
+  published: false;
+  read_at: string;
+}
+
+export function buildDocReadEvidence(input: {
+  path: string; text: string; sha256: string; sizeBytes: number; readAt: string;
+}): DocReadEvidence {
+  const text = input.text;
+  return {
+    action: "doc_read_file",
+    path: input.path,
+    bucket: DOC_BUCKET,
+    size_bytes: input.sizeBytes,
+    sha256: input.sha256,
+    char_count: text.length,
+    word_count: text.trim() ? text.trim().split(/\s+/).length : 0,
+    line_count: text ? text.split("\n").length : 0,
+    excerpt: text.slice(0, DOC_READ_EXCERPT_CAP),
+    excerpt_truncated: text.length > DOC_READ_EXCERPT_CAP,
+    contents_read: true,
+    modified: false,
+    deleted: false,
+    published: false,
+    read_at: input.readAt,
+  };
+}
+
+export interface DocReadVerificationResult {
+  action: "boss_verify_doc_read";
+  verified: boolean;
+  verified_at: string;
+  parent_job_id: string;
+  path: string | null;
+  mismatches: string[];
+}
+
+// Boss re-reads the same file and compares hash/counts/excerpt exactly.
+export function verifyDocReadEvidence(
+  parentJobId: string,
+  reported: unknown,
+  fresh: DocReadEvidence | null,
+  verifiedAt: string,
+): DocReadVerificationResult {
+  const mismatches: string[] = [];
+  const rep = (reported ?? {}) as Partial<DocReadEvidence>;
+  if (rep.action !== "doc_read_file") mismatches.push("evidence.action is not doc_read_file");
+  if (rep.contents_read !== true) mismatches.push("evidence.contents_read must be true for a read");
+  if (rep.modified !== false) mismatches.push("evidence.modified must be false (read never modifies)");
+  if (rep.deleted !== false) mismatches.push("evidence.deleted must be false");
+  if (rep.published !== false) mismatches.push("evidence.published must be false");
+  if (!fresh) {
+    mismatches.push("file could not be re-read for verification");
+  } else {
+    if (rep.path !== fresh.path) mismatches.push("path does not match a fresh read");
+    if (rep.sha256 !== fresh.sha256) mismatches.push("sha256 does not match a fresh read");
+    if (rep.char_count !== fresh.char_count) mismatches.push("char_count does not match a fresh read");
+    if (rep.word_count !== fresh.word_count) mismatches.push("word_count does not match a fresh read");
+    if (rep.excerpt !== fresh.excerpt) mismatches.push("excerpt does not match a fresh read");
+  }
+  return {
+    action: "boss_verify_doc_read",
+    verified: mismatches.length === 0,
+    verified_at: verifiedAt,
+    parent_job_id: parentJobId,
+    path: rep.path ?? null,
+    mismatches,
+  };
+}
+
+// Destination for an approved move: dest folder + the SAME filename.
+// Returns null for anything that would rename, traverse, or stay put.
+export function validateDocMove(sourcePath: unknown, destFolder: unknown): string | null {
+  const source = validateDocRelativePath(sourcePath);
+  const folder = validateDocRelativePath(destFolder);
+  if (!source || !folder) return null;
+  if (folder.split("/").length > 5) return null;
+  const name = source.split("/").pop() as string;
+  const dest = `${folder}/${name}`;
+  if (dest === source) return null;
+  return dest;
+}
+
+export interface DocMoveProposal {
+  id: string;
+  source_path: string;
+  dest_folder: string;
+  dest_path: string;
+  reason: string;
+  status: string;
+  decided_by: string | null;
+  decided_at: string | null;
+  applied_at: string | null;
+}
+
+export interface DocMoveEvidence {
+  action: "doc_move_file";
+  proposal_id: string;
+  source_path: string;
+  dest_path: string;
+  owner_approved: true;
+  renamed: false;
+  deleted: false;
+  overwritten: false;
+  applied_at: string;
+}
+
+export function buildDocMoveEvidence(
+  proposal: DocMoveProposal,
+  appliedAt: string,
+): DocMoveEvidence {
+  return {
+    action: "doc_move_file",
+    proposal_id: proposal.id,
+    source_path: proposal.source_path,
+    dest_path: proposal.dest_path,
+    owner_approved: true,
+    renamed: false,
+    deleted: false,
+    overwritten: false,
+    applied_at: appliedAt,
+  };
+}
+
+export interface DocMoveVerificationResult {
+  action: "boss_verify_doc_move";
+  verified: boolean;
+  verified_at: string;
+  parent_job_id: string;
+  proposal_id: string | null;
+  mismatches: string[];
+}
+
+// Boss checks the proposal is applied + owner-decided, the file is at the
+// destination, and it is no longer at the source.
+export function verifyDocMoveEvidence(
+  parentJobId: string,
+  reported: unknown,
+  proposal: DocMoveProposal | null,
+  sourceExists: boolean,
+  destExists: boolean,
+  verifiedAt: string,
+): DocMoveVerificationResult {
+  const mismatches: string[] = [];
+  const rep = (reported ?? {}) as Partial<DocMoveEvidence>;
+  if (rep.action !== "doc_move_file") mismatches.push("evidence.action is not doc_move_file");
+  if (rep.owner_approved !== true) mismatches.push("evidence.owner_approved must be true");
+  if (rep.renamed !== false) mismatches.push("evidence.renamed must be false (move keeps filename)");
+  if (rep.deleted !== false) mismatches.push("evidence.deleted must be false");
+  if (rep.overwritten !== false) mismatches.push("evidence.overwritten must be false");
+  if (!proposal) {
+    mismatches.push("move proposal could not be re-read");
+  } else {
+    if (rep.proposal_id !== proposal.id) mismatches.push("proposal_id does not match");
+    if (rep.source_path !== proposal.source_path) mismatches.push("source_path does not match proposal");
+    if (rep.dest_path !== proposal.dest_path) mismatches.push("dest_path does not match proposal");
+    if (proposal.status !== "applied") mismatches.push(`proposal status is ${proposal.status}, not applied`);
+    if (!proposal.decided_by || !proposal.decided_at) mismatches.push("proposal has no owner decision");
+    const sourceName = proposal.source_path.split("/").pop();
+    const destName = proposal.dest_path.split("/").pop();
+    if (sourceName !== destName) mismatches.push("filename changed; that is a rename, not a move");
+  }
+  if (sourceExists) mismatches.push("file still exists at source path");
+  if (!destExists) mismatches.push("file not found at destination path");
+  return {
+    action: "boss_verify_doc_move",
+    verified: mismatches.length === 0,
+    verified_at: verifiedAt,
+    parent_job_id: parentJobId,
+    proposal_id: rep.proposal_id ?? null,
+    mismatches,
+  };
+}
 
 // ---------------------------------------------------------------------------
 // Maily slice: maily_draft + boss_verify_maily_draft

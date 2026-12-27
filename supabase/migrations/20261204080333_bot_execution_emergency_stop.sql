@@ -1,0 +1,16 @@
+-- Baseline stub: already applied live -- do not re-run this file manually.
+--
+-- Live ledger version: 20261204080333
+-- Live ledger name:    bot_execution_emergency_stop
+-- Source: Christina pasted the live supabase_migrations.schema_migrations
+-- list on 2026-12-25. This version was applied to the Business Command
+-- Center Supabase project before the repo-first migration rule, and no
+-- matching file existed in supabase/migrations/, which caused:
+--   "Remote migration versions not found in local migrations directory"
+--
+-- This file is intentionally comment-only. Because 20261204080333 is already
+-- recorded as applied in the live ledger, the CLI/GitHub integration will
+-- not execute it against the live database; it exists so the repo history
+-- matches the live ledger. It does NOT reconstruct the original schema
+-- change, so a fresh-database replay from repo files alone will not
+-- recreate this step. See supabase/MIGRATION_BASELINE_2026-12-25.md.

@@ -7,8 +7,9 @@
 // Security Monitor security_board_scan (read-only board + job log;
 // never inspects live policies or changes security settings), and Cheer
 // cheer_wins_verify (read-only Done-vs-wins matching; NEVER posts), and Doc
-// doc_metadata_scan (storage metadata only; never reads contents or
-// moves/renames/deletes), and Maily maily_draft (deterministic template
+// doc_metadata_scan (storage metadata), doc_read_file (one owner-named
+// text file, capped) and doc_move_file (owner-approved exact move, same
+// filename, never overwrite/rename/delete), and Maily maily_draft (deterministic template
 // draft in job output, pending owner approval; NEVER sends — no email
 // connector or send action exists), and Scout scout_research_queue_scan
 // (honest research queue report; NO web access, no findings), each
@@ -29,6 +30,8 @@
 //   POST { "action": "enqueue_cheer_verify", "user_id": "<owner uuid>", "scan_date": "YYYY-MM-DD"? }
 //   POST { "action": "enqueue_maily_draft", "user_id": "<owner uuid>", "task_id": "<task uuid>" }
 //   POST { "action": "enqueue_doc_scan", "user_id": "<owner uuid>", "scan_date": "YYYY-MM-DD"? }
+//   POST { "action": "enqueue_doc_read", "user_id": "<owner uuid>", "path": "<relative path>", "purpose": "..."? }
+//   POST { "action": "propose_doc_move", "user_id": "<owner uuid>", "source_path": "...", "dest_folder": "...", "reason": "..." }
 //   POST { "action": "enqueue_scout_scan", "user_id": "<owner uuid>", "scan_date": "YYYY-MM-DD"? }
 //   POST { "action": "enqueue_scout_research", "user_id": "<owner uuid>", "task_id": "<task uuid>" }
 //   POST { "action": "run_queue", "batch": 5? }
@@ -51,6 +54,15 @@ import {
   verifyBuildEvidence,
   verifyCheerEvidence,
   verifyDocEvidence,
+  validateDocRelativePath,
+  isDocReadablePath,
+  buildDocReadEvidence,
+  verifyDocReadEvidence,
+  validateDocMove,
+  buildDocMoveEvidence,
+  verifyDocMoveEvidence,
+  DOC_READ_MAX_BYTES,
+  type DocMoveProposal,
   verifyMailyEvidence,
   verifyDeadlineEvidence,
   verifyPmEvidence,
@@ -260,6 +272,50 @@ Deno.serve(async (req) => {
     });
     if (error) return json({ error: String(error.message || "Enqueue failed.") }, 400);
     return json({ enqueued: data });
+  }
+
+
+  if (body?.action === "enqueue_doc_read") {
+    const userId = body?.user_id;
+    if (typeof userId !== "string" || !/^[0-9a-f-]{36}$/i.test(userId)) {
+      return json({ error: "Invalid owner identifier." }, 400);
+    }
+    const path = validateDocRelativePath(body?.path);
+    if (!path || !isDocReadablePath(path)) {
+      return json({ error: "Path must be a relative text file (.txt/.md/.csv/.json/.log) inside the owner folder." }, 400);
+    }
+    // Owner/Boss enqueue naming the exact file is the approval; the RPC
+    // re-validates path/extension/stop and claim re-enforces approval.
+    const { data, error } = await admin.rpc("enqueue_doc_read", {
+      p_user_id: userId,
+      p_path: path,
+      p_purpose: typeof body?.purpose === "string" ? body.purpose.slice(0, 500) : null,
+      p_requested_by: "Boss Bot",
+    });
+    if (error) return json({ error: String(error.message || "Enqueue failed.") }, 400);
+    return json({ enqueued: data });
+  }
+
+  if (body?.action === "propose_doc_move") {
+    const userId = body?.user_id;
+    if (typeof userId !== "string" || !/^[0-9a-f-]{36}$/i.test(userId)) {
+      return json({ error: "Invalid owner identifier." }, 400);
+    }
+    const source = validateDocRelativePath(body?.source_path);
+    const dest = validateDocMove(body?.source_path, body?.dest_folder);
+    if (!source || !dest) {
+      return json({ error: "Move must name a relative source file and a different destination folder; filename never changes." }, 400);
+    }
+    // Proposal only: nothing moves until Christina approves that exact
+    // proposal (approve_doc_move_proposal), which enqueues doc_move_file.
+    const { data, error } = await admin.rpc("propose_doc_move", {
+      p_user_id: userId,
+      p_source_path: source,
+      p_dest_folder: validateDocRelativePath(body?.dest_folder),
+      p_reason: typeof body?.reason === "string" ? body.reason.slice(0, 1000) : "",
+    });
+    if (error) return json({ error: String(error.message || "Proposal failed.") }, 400);
+    return json({ proposed: data });
   }
 
   if (body?.action === "enqueue_maily_draft") {
@@ -670,6 +726,142 @@ Deno.serve(async (req) => {
           resultText = verification.verified
             ? "Boss verification passed: Doc metadata counts and folders match a fresh scan."
             : `Boss verification found mismatches: ${verification.mismatches.join("; ")}`;
+        }
+      } else if (job.action_type === "doc_read_file" || job.action_type === "boss_verify_doc_read" ||
+                 job.action_type === "doc_move_file" || job.action_type === "boss_verify_doc_move") {
+        // Read: one owner-named text file inside the owner prefix, size
+        // checked from metadata BEFORE download, excerpt capped.
+        // Move: only an owner-approved exact proposal, same filename,
+        // destination must not exist; storage.move is the only write.
+        // No delete/rename/share/publish call exists in this branch.
+        const listParent = async (relPath: string) => {
+          const parts = relPath.split("/");
+          const name = parts.pop() as string;
+          const prefix = [job.user_id, ...parts].join("/");
+          const { data, error } = await admin.storage.from(DOC_BUCKET).list(prefix, {
+            limit: 1000, search: name,
+          });
+          if (error) throw new Error(String(error.message || "Storage list failed."));
+          return (data ?? []).find((item: any) => item.name === name && item.id) ?? null;
+        };
+        const readFile = async (relPath: string) => {
+          const meta: any = await listParent(relPath);
+          if (!meta) throw new Error(`File not found in owner folder: ${relPath}`);
+          const size = typeof meta.metadata?.size === "number" ? meta.metadata.size : null;
+          if (size !== null && size > DOC_READ_MAX_BYTES) {
+            throw new Error(`File is ${size} bytes; Doc read cap is ${DOC_READ_MAX_BYTES}. Refusing.`);
+          }
+          const { data, error } = await admin.storage.from(DOC_BUCKET)
+            .download(`${job.user_id}/${relPath}`);
+          if (error || !data) throw new Error(String(error?.message || "Download failed."));
+          const buf = await data.arrayBuffer();
+          if (buf.byteLength > DOC_READ_MAX_BYTES) {
+            throw new Error("Downloaded file exceeds Doc read cap; refusing.");
+          }
+          const digest = await crypto.subtle.digest("SHA-256", buf);
+          const sha256 = [...new Uint8Array(digest)]
+            .map((b) => b.toString(16).padStart(2, "0")).join("");
+          const text = new TextDecoder("utf-8", { fatal: false }).decode(buf);
+          return buildDocReadEvidence({
+            path: relPath, text, sha256,
+            sizeBytes: size ?? buf.byteLength, readAt: now.toISOString(),
+          });
+        };
+        const parentOutput = async (label: string) => {
+          const parentId = job.parent_job_id ?? job.input_payload?.parent_job_id;
+          if (typeof parentId !== "string") throw new Error("Verification job has no parent job.");
+          const { data: parent, error: parentError } = await admin
+            .from("bot_jobs").select("id,output_payload,status")
+            .eq("id", parentId).eq("user_id", job.user_id).single();
+          if (parentError || !parent) throw new Error(`Parent ${label} job not found.`);
+          return { parentId, parent };
+        };
+        if (job.action_type === "doc_read_file") {
+          const path = validateDocRelativePath(job.input_payload?.path);
+          if (!path || !isDocReadablePath(path)) throw new Error("Doc read job path is not an approved text file path.");
+          const evidence = await readFile(path);
+          output = evidence;
+          resultText =
+            `Doc read complete: "${path}" (${evidence.size_bytes} bytes, ` +
+            `${evidence.word_count} words). Excerpt capped; nothing modified, deleted, or published.`;
+        } else if (job.action_type === "boss_verify_doc_read") {
+          const { parentId, parent } = await parentOutput("doc_read_file");
+          const path = validateDocRelativePath((parent.output_payload as any)?.path);
+          let fresh = null;
+          if (path && isDocReadablePath(path)) {
+            try { fresh = await readFile(path); } catch { fresh = null; }
+          }
+          const verification = verifyDocReadEvidence(parentId, parent.output_payload, fresh, now.toISOString());
+          output = verification;
+          resultText = verification.verified
+            ? "Boss verification passed: Doc read hash/counts/excerpt match a fresh re-read."
+            : `Boss verification found mismatches: ${verification.mismatches.join("; ")}`;
+        } else {
+          const readProposal = async (proposalId: string): Promise<DocMoveProposal> => {
+            const { data, error } = await admin.rpc("doc_move_proposal_check", {
+              p_user_id: job.user_id, p_proposal_id: proposalId,
+            });
+            if (error || !data) throw new Error(String(error?.message || "Move proposal check failed."));
+            return data as DocMoveProposal;
+          };
+          if (job.action_type === "doc_move_file") {
+            const proposalId = job.input_payload?.proposal_id;
+            if (typeof proposalId !== "string") throw new Error("Doc move job has no proposal_id.");
+            const proposal = await readProposal(proposalId);
+            if (proposal.status === "applied") {
+              // Idempotent retry after a lost completion: verify state, do not move again.
+              if (!(await listParent(proposal.dest_path)) || (await listParent(proposal.source_path))) {
+                throw new Error("Proposal says applied but storage state does not match; refusing.");
+              }
+            } else {
+              if (proposal.status !== "approved" || !proposal.decided_by || !proposal.decided_at) {
+                throw new Error("Move proposal is not owner-approved; refusing to move.");
+              }
+              if (validateDocMove(proposal.source_path, proposal.dest_folder) !== proposal.dest_path) {
+                throw new Error("Proposal destination fails move validation; refusing.");
+              }
+              if (!(await listParent(proposal.source_path))) {
+                throw new Error(`Source not found: ${proposal.source_path}`);
+              }
+              if (await listParent(proposal.dest_path)) {
+                throw new Error(`Destination already exists, never overwrite: ${proposal.dest_path}`);
+              }
+              const { error } = await admin.storage.from(DOC_BUCKET).move(
+                `${job.user_id}/${proposal.source_path}`,
+                `${job.user_id}/${proposal.dest_path}`,
+              );
+              if (error) throw new Error(String(error.message || "Storage move failed."));
+              const { data: marked, error: markError } = await admin.rpc("mark_doc_move_applied", {
+                p_user_id: job.user_id, p_proposal_id: proposalId, p_job_id: job.id,
+              });
+              if (markError) throw new Error(String(markError.message || "Mark applied failed."));
+              proposal.applied_at = String(marked?.applied_at ?? now.toISOString());
+            }
+            output = buildDocMoveEvidence(proposal, proposal.applied_at ?? now.toISOString());
+            resultText =
+              `Approved Doc move complete: "${proposal.source_path}" -> "${proposal.dest_path}". ` +
+              `Same filename; nothing renamed, overwritten, or deleted.`;
+          } else {
+            const { parentId, parent } = await parentOutput("doc_move_file");
+            const proposalId = (parent.output_payload as any)?.proposal_id ??
+              job.input_payload?.proposal_id;
+            let proposal: DocMoveProposal | null = null;
+            let sourceExists = false;
+            let destExists = false;
+            if (typeof proposalId === "string") {
+              try { proposal = await readProposal(proposalId); } catch { proposal = null; }
+            }
+            if (proposal) {
+              sourceExists = Boolean(await listParent(proposal.source_path));
+              destExists = Boolean(await listParent(proposal.dest_path));
+            }
+            const verification = verifyDocMoveEvidence(
+              parentId, parent.output_payload, proposal, sourceExists, destExists, now.toISOString());
+            output = verification;
+            resultText = verification.verified
+              ? "Boss verification passed: approved Doc move is at destination, gone from source, filename unchanged."
+              : `Boss verification found mismatches: ${verification.mismatches.join("; ")}`;
+          }
         }
       } else if (job.action_type === "maily_draft" || job.action_type === "boss_verify_maily_draft") {
         // Draft only. The task is re-read through the guarded check RPC;

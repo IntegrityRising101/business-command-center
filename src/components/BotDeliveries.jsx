@@ -5,6 +5,7 @@ import {
   deliveryLabel,
   groupDeliveriesByBot,
 } from '../lib/botDeliveries';
+import './BotDeliveries.css';
 
 // 📁 Bot Deliveries — the folder under the Owner where bots leave a
 // finished assignment. Read-only: this panel only lists bot_jobs that
@@ -12,6 +13,10 @@ import {
 // (verified_by='Boss Bot'). Queued, failed, unapproved, and unverified
 // work never lands here, and Boss verification jobs are checks, not
 // deliveries. Nothing here edits, deletes, publishes, or sends.
+//
+// Every level is one full-width button, so the whole heading, the whole
+// bot folder row, and the whole delivery entry open or close on tap —
+// not just the title text.
 const DELIVERY_COLUMNS =
   'id,bot_name,title,status,action_type,result,approval_required,approval_status,verified_by,verified_at,created_at,completed_at';
 
@@ -33,7 +38,10 @@ export default function BotDeliveries() {
   const [refreshing, setRefreshing] = useState(false);
   const [panelOpen, setPanelOpen] = useState(true);
   const [openBots, setOpenBots] = useState({});
+  const [openDeliveries, setOpenDeliveries] = useState({});
   const toggleBot = (bot) => setOpenBots((prev) => ({ ...prev, [bot]: !(prev[bot] ?? true) }));
+  const toggleDelivery = (id) =>
+    setOpenDeliveries((prev) => ({ ...prev, [id]: !prev[id] }));
 
   const load = useCallback(async () => {
     if (!supabase) return;
@@ -63,17 +71,26 @@ export default function BotDeliveries() {
   return (
     <section className="owner-office-panel" id="bot-deliveries" aria-label="Bot Deliveries folder">
       <div className="owner-office-heading">
-        <div>
+        <div className="bot-deliveries-heading-wrap">
           <p className="bot-kicker">OWNER FOLDER · {BOT_DELIVERIES_FOLDER.toUpperCase()}</p>
           <h3>
-            <button type="button" onClick={() => setPanelOpen((v) => !v)} aria-expanded={panelOpen}>
-              📁 {panelOpen ? 'Close' : 'Open'} Bot Deliveries
+            <button
+              type="button"
+              className="bot-deliveries-toggle bot-deliveries-heading-toggle"
+              onClick={() => setPanelOpen((v) => !v)}
+              aria-expanded={panelOpen}
+              aria-controls="bot-deliveries-body"
+            >
+              <span aria-hidden="true">{panelOpen ? '▾' : '▸'}</span>
+              <span>📁 {panelOpen ? 'Close' : 'Open'} Bot Deliveries</span>
+              <small>Tap anywhere on this heading to {panelOpen ? 'close' : 'open'}</small>
             </button>
           </h3>
         </div>
         <span className="owner-office-status">{total} delivered</span>
       </div>
-      {panelOpen && (<>
+      {panelOpen && (
+      <div id="bot-deliveries-body">
       <p>
         Where the bots leave a finished assignment for you. A delivery lands
         here only after it is completed, the approval gate has passed, and
@@ -101,29 +118,64 @@ export default function BotDeliveries() {
           there is expected.)
         </p>
       )}
-      {groups.map(({ bot, deliveries }) => (
+      {groups.map(({ bot, deliveries }) => {
+        const botOpen = openBots[bot] ?? true;
+        const botBodyId = `bot-deliveries-${bot.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}`;
+        return (
         <div key={bot}>
           <h4>
-            <button type="button" onClick={() => toggleBot(bot)} aria-expanded={openBots[bot] ?? true}>
-              📁 {bot} — {(openBots[bot] ?? true) ? 'Close' : 'Open'} <small>· {deliveries.length} deliver{deliveries.length === 1 ? 'y' : 'ies'} · tap to {(openBots[bot] ?? true) ? 'close' : 'open'}</small>
+            <button
+              type="button"
+              className="bot-deliveries-toggle bot-deliveries-folder-toggle"
+              onClick={() => toggleBot(bot)}
+              aria-expanded={botOpen}
+              aria-controls={botBodyId}
+            >
+              <span aria-hidden="true">{botOpen ? '▾' : '▸'}</span>
+              <span>📁 {bot} — {botOpen ? 'Close' : 'Open'}</span>
+              <small>· {deliveries.length} deliver{deliveries.length === 1 ? 'y' : 'ies'} · tap anywhere on this folder to {botOpen ? 'close' : 'open'}</small>
             </button>
           </h4>
-          {(openBots[bot] ?? true) && deliveries.map((job) => (
-            <details className="owner-office-list-row" key={job.id}>
-              <summary>
-                <b>{deliveryLabel(job)}</b> <span>— Tap to open</span>
-                <small>
-                  Completed {dateLabel(job.completed_at)} · Boss-verified
-                  {job.verified_at ? ` ${dateLabel(job.verified_at)}` : ''}
-                  {job.approval_required ? ' · owner-approved' : ''}
-                </small>
-              </summary>
-              <p>{job.result || 'No result text was recorded for this delivery.'}</p>
-            </details>
-          ))}
+          {botOpen && (
+          <div id={botBodyId}>
+          {deliveries.map((job) => {
+            const deliveryOpen = Boolean(openDeliveries[job.id]);
+            const deliveryBodyId = `bot-delivery-${job.id}`;
+            return (
+            <div className="bot-deliveries-entry" key={job.id}>
+              <button
+                type="button"
+                className="bot-deliveries-toggle bot-deliveries-entry-toggle"
+                onClick={() => toggleDelivery(job.id)}
+                aria-expanded={deliveryOpen}
+                aria-controls={deliveryBodyId}
+              >
+                <span aria-hidden="true">{deliveryOpen ? '▾' : '▸'}</span>
+                <span>
+                  <b>{deliveryLabel(job)}</b>
+                  <span> — Tap anywhere on this delivery to {deliveryOpen ? 'close' : 'open'}</span>
+                  <small>
+                    Completed {dateLabel(job.completed_at)} · Boss-verified
+                    {job.verified_at ? ` ${dateLabel(job.verified_at)}` : ''}
+                    {job.approval_required ? ' · owner-approved' : ''}
+                  </small>
+                </span>
+              </button>
+              {deliveryOpen && (
+                <p id={deliveryBodyId} className="bot-deliveries-result">
+                  {job.result || 'No result text was recorded for this delivery.'}
+                </p>
+              )}
+            </div>
+            );
+          })}
+          </div>
+          )}
         </div>
-      ))}
-      </>)}
+        );
+      })}
+      </div>
+      )}
     </section>
   );
 }
