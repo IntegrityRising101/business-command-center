@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const harness = vi.hoisted(() => ({ rpc: vi.fn(), order: vi.fn() }));
+const harness = vi.hoisted(() => ({ rpc: vi.fn(), order: vi.fn(), select: vi.fn() }));
 vi.mock('../lib/supabase', () => ({
   supabase: {
     rpc: harness.rpc,
-    from: () => ({ select: () => ({ eq: () => ({ order: harness.order }) }) }),
+    from: () => ({ select: (cols) => { harness.select(cols); return { eq: () => ({ order: harness.order }) }; } }),
   },
 }));
 import { describeProposal, isPendingProposal } from '../lib/taskEditProposals.js';
@@ -36,10 +36,13 @@ import {
 } from '../lib/proposalQueue.js';
 
 describe('owner proposal queue (clean #114 rebuild)', () => {
+  // Live bot_proposals row shape (verified Dec 27, 2026): requesting_bot,
+  // title, explanation — there are no proposed_by_bot/summary/reason columns.
   const pending = {
-    id: 'p1', proposed_by_bot: 'Scout', action_type: 'assign_task',
-    summary: 'Research grants', status: 'pending',
-    created_at: '2026-12-27T10:00:00Z', expires_at: '2027-01-03T10:00:00Z',
+    id: 'p1', requesting_bot: 'Scout', action_type: 'assign_task',
+    title: 'Research grants', explanation: 'Scout found a grant deadline.',
+    risk_level: 'low', target_task_id: 't1', status: 'pending',
+    created_at: '2026-12-27T10:00:00Z', company_id: 'c1',
   };
 
   it('describes the exact proposal Christina is approving', () => {
@@ -56,7 +59,7 @@ describe('owner proposal queue (clean #114 rebuild)', () => {
   });
 
   it('expired pending proposals cannot be approved or counted', () => {
-    const old = { ...pending, expires_at: '2026-12-01T00:00:00Z' };
+    const old = { ...pending, expires_at: '2026-12-01T00:00:00Z' }; // helper stays expiry-tolerant
     expect(isExpiredProposal(old, new Date('2026-12-27T00:00:00Z'))).toBe(true);
     expect(canDecideProposal('owner', old, new Date('2026-12-27T00:00:00Z'))).toBe(false);
     expect(pendingProposalCount([pending, old], new Date('2026-12-27T00:00:00Z'))).toBe(1);
@@ -92,7 +95,12 @@ describe('owner proposal queue (clean #114 rebuild)', () => {
   it('loads pending proposals from supabase when none are supplied', async () => {
     harness.order.mockResolvedValue({ data: [pending], error: null });
     render(React.createElement(ProposalQueue, { role: 'owner' }));
-    expect(await screen.findByText(/Scout proposes assign_task/)).toBeInTheDocument();
+    expect(await screen.findByText(/Scout proposes assign_task: Research grants/)).toBeInTheDocument();
+    expect(screen.getByText('Scout found a grant deadline.')).toBeInTheDocument();
+    // Only live columns may be selected (no proposed_by_bot/summary/reason).
+    expect(harness.select).toHaveBeenCalledWith(
+      'id,requesting_bot,action_type,title,explanation,risk_level,target_task_id,status,created_at,company_id',
+    );
   });
 
   it('shows empty queue when load errors', async () => {

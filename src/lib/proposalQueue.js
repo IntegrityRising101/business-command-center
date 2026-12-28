@@ -1,12 +1,12 @@
 // Owner proposal queue (clean rebuild of #114, gap-only).
 // Bots propose; nothing executes until an admin/owner approves that exact
-// proposal. This module is pure helpers only — decisions go through the
-// decide_bot_proposal RPC in the draft SQL (supabase/audits/), which is
-// not live until Christina approves that exact file. No deletes, ever.
+// proposal. Pure helpers only — decisions go through the live
+// decide_bot_proposal RPC. Row fields are the live bot_proposals columns
+// (requesting_bot/title/explanation, verified Dec 27, 2026). No deletes.
 import { can } from './rbac.js';
 
 export const PROPOSAL_STATUSES = Object.freeze([
-  'pending', 'approved', 'rejected', 'cancelled', 'expired',
+  'pending', 'approved', 'rejected', 'cancelled', 'expired', 'executed', 'failed',
 ]);
 
 export function isPendingProposalRow(proposal) {
@@ -28,9 +28,9 @@ export function canDecideProposal(role, proposal, now = new Date()) {
 }
 
 export function describeBotProposal(proposal) {
-  const bot = proposal?.proposed_by_bot ?? proposal?.bot_name ?? 'A bot';
-  const action = proposal?.action_type ?? proposal?.title ?? 'an action';
-  const summary = proposal?.summary ?? proposal?.reason ?? '';
+  const bot = proposal?.requesting_bot ?? 'A bot';
+  const action = proposal?.action_type ?? 'an action';
+  const summary = proposal?.title ?? '';
   return summary ? `${bot} proposes ${action}: ${summary}` : `${bot} proposes ${action}`;
 }
 
