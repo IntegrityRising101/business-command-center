@@ -7,9 +7,9 @@ import {
 
 // Owner proposal queue (clean rebuild of #114). Bots propose only; nothing
 // executes until Christina approves that exact proposal. Decisions call
-// decide_bot_proposal from the draft SQL in supabase/audits/ — until she
-// approves/applies that file the RPC does not exist and this panel stays
-// read-only with a plain notice. No deletes.
+// the live decide_bot_proposal RPC (admin/owner, pending-only; approving
+// records the decision, worker execution is a separate slice). Selects
+// only live bot_proposals columns (verified Dec 27, 2026). No deletes.
 export default function ProposalQueue({ role = 'owner', initialProposals = null }) {
   const [proposals, setProposals] = useState(initialProposals ?? []);
   const [notice, setNotice] = useState('');
@@ -19,7 +19,7 @@ export default function ProposalQueue({ role = 'owner', initialProposals = null 
     if (!supabase || initialProposals) return;
     const { data, error } = await supabase
       .from('bot_proposals')
-      .select('id,proposed_by_bot,action_type,summary,reason,status,created_at,expires_at,company_id')
+      .select('id,requesting_bot,action_type,title,explanation,risk_level,target_task_id,status,created_at,company_id')
       .eq('status', 'pending')
       .order('created_at', { ascending: true });
     setProposals(error ? [] : (data ?? []));
@@ -64,7 +64,7 @@ export default function ProposalQueue({ role = 'owner', initialProposals = null 
         <div className="owner-office-list-row" key={p.id}>
           <span>
             <b>{describeBotProposal(p)}</b>
-            <small>{isExpiredProposal(p) ? 'Expired — cannot approve.' : (p.reason ?? '')}</small>
+            <small>{isExpiredProposal(p) ? 'Expired — cannot approve.' : (p.explanation ?? '')}</small>
           </span>
           <span>
             <button
